@@ -1,0 +1,25 @@
+# Google Cloud Build ignore for Yearzine
+.git/
+node_modules/
+.next/
+out/
+
+# Secrets (injected via --env-vars-file at deploy time, never uploaded)
+.env
+.env.*
+!.env.example
+.env.agents
+
+# Private photos & local reference scans
+private-photos/
+local-photos/
+refs/
+*.heic
+*.HEIC
+
+# Test & report artifacts
+test-results/
+playwright-report/
+blob-report/
+*.log
+.DS_Store

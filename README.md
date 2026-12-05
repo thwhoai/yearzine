@@ -4,23 +4,32 @@ Turn a year of camera-roll photos into an art-directed, print-ready digital maga
 
 Built for **JustBuildLah with Gemini 4 for Everyone** (Technical Developers track, 5 Dec 2026).
 
-## Tech stack
+## Gemini 4 Multi-Agent Pipeline
 
-- **Next.js (App Router) + React + TypeScript** — app shell and API routes, built with `output: "standalone"` for Cloud Run
-- **`@google/genai`** — Gemini 4: a fast tier (`GEMINI_FLASH_MODEL`, photo triage) and a flagship tier (`GEMINI_PRO_MODEL`, editorial, art direction, critic passes)
-- **`exifr`** — EXIF date / GPS / orientation / dimension extraction
-- **`zod`** — strict runtime schemas for every pipeline contract (`src/lib/schema.ts`)
-- **`playwright`** — headless Chromium rendering of full-bleed spreads to 300-DPI print PDFs (`src/lib/pdf.ts`)
+Yearzine orchestrates four specialized editorial agents using structured `responseJsonSchema` outputs (`src/lib/gemini.ts`):
+
+1. **Photo Editor (`gemini-4-hydrogen` / Flash tier)** — Runs a deterministic pre-pass (`O(N * 35)` windowed + 16-bit `dHash` prefix clustering) to cut screenshots, blur, dark frames, and multi-angle museum/burst near-twins, then sends month-stratified thumbnail batches in parallel for pixel-grounded curation.
+2. **Story Editor (`gemini-4-neon` / `gemini-4-carbon` Pro tier)** — Sequences unique, non-repeating frames across `3..24` spreads (`6..48` pages) using calendar, time-of-day, and location grounding.
+3. **Art Director (`gemini-4-neon` / `gemini-4-carbon` Pro tier)** — Combines a private 64-character creative seed with issue pacing (`Loud | Editorial | Quiet`) to assign paper stocks, Risograph duotone washes, and a 5-part `DirectionContract`.
+4. **Fresh-Context Design Critic (`gemini-4-neon` / `gemini-4-carbon` Pro tier)** — Captures a real Playwright PNG of a target spread, audits typography and margin balance strictly from the rendered image, applies a concrete fix when needed, and records before/after visual proof.
+
+## Key Engineering Features
+
+- **1,000-photo fast ingest & clustering**: Single-decode `512px` JPEG thumbnails + `dHash` (`CONCURRENCY = 12`) paired with windowed `O(N * 35)` + `dHash.slice(0, 4)` prefix-bucket clustering (`< 50ms` on 1,000 photos).
+- **Google Photos Picker streaming**: Direct OAuth Picker import up to 1,000 photos with chunked 25-item ingest, adaptive CDN sizing, jittered backoff retries, and NDJSON heartbeat keepalives.
+- **Subtle 50% Kodak Portra 400 grade**: EXIF/Picker-detected Apple iPhone frames receive a 50% `#yz-film-portra50` SVG analog color grade (toggleable `On | Off` in the Studio bar, isolated from duotone plates).
+- **`.env`-only configuration**: All API keys and defaults (`GEMINI_API_KEY`, `GOOGLE_CLIENT_ID`, `PRINT_TRIM_SIZE=a5`) live strictly in server `.env` with `mtimeMs`-cached live reload — never in browser inputs or `localStorage`.
+- **300-DPI full-bleed A5 PDF export**: Headless Chromium renders sequential full-bleed `154mm x 216mm` (`A5 + 3mm` bleed, or `A4` / `US Mag`) sheets directly to `yearzine-2026-a5.pdf`.
 
 ## Quickstart
 
 ```sh
 npm install
-cp .env.example .env   # add your GEMINI_API_KEY
+cp .env.example .env   # add GEMINI_API_KEY (and optional GOOGLE_CLIENT_ID)
 npm run dev            # http://localhost:3000 (health check: /api/health)
 ```
 
-Verify before committing:
+Verify before deploying:
 
 ```sh
 npm run typecheck      # tsc --noEmit
@@ -30,18 +39,14 @@ npm run build          # production standalone build
 
 ## Deploy to Cloud Run
 
-The multi-stage `Dockerfile` produces a standalone Node server with Chromium
-and system fonts, listening on `PORT=8080`:
+Use the automated deploy script (reads `.env` safely via a temporary `chmod 600` YAML file without echoing secrets):
 
 ```sh
-gcloud run deploy yearzine \
-  --source . \
-  --region asia-southeast1 \
-  --allow-unauthenticated \
-  --set-env-vars GEMINI_API_KEY="$GEMINI_API_KEY"
+chmod +x scripts/deploy-cloudrun.sh
+./scripts/deploy-cloudrun.sh
 ```
 
-Or build and run the image locally:
+Or build and run the container locally:
 
 ```sh
 docker build -t yearzine .

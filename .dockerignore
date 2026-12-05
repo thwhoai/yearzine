@@ -29,8 +29,7 @@ test-results
 playwright-report
 blob-report
 
-# Docker self
-Dockerfile
+# Docker ignore
 .dockerignore
 
 # Misc
