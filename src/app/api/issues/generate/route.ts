@@ -22,6 +22,8 @@ const generateRequestSchema = z.object({
   sessionId: z.string().min(1),
   density: densityPresetSchema.default("editorial"),
   trim: printTrimSchema.optional(),
+  rawArchiveCount: z.number().int().positive().optional(),
+  clientPrepassCutCount: z.number().int().nonnegative().optional(),
 });
 
 export async function POST(request: Request) {
@@ -38,7 +40,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const { sessionId, density } = parsed.data;
+    const { sessionId, density, rawArchiveCount, clientPrepassCutCount } =
+      parsed.data;
     const trim: PrintTrim = parsed.data.trim ?? getDefaultPrintTrim();
 
     const session =
@@ -69,6 +72,8 @@ export async function POST(request: Request) {
       const bundle = await runEditorialPipeline(session, {
         density,
         trim,
+        rawArchiveCount,
+        clientPrepassCutCount,
       });
       return NextResponse.json(bundle);
     }
@@ -84,6 +89,8 @@ export async function POST(request: Request) {
           await runEditorialPipeline(session, {
             density,
             trim,
+            rawArchiveCount,
+            clientPrepassCutCount,
             onEvent: sendEvent,
           });
         } catch (err) {

@@ -16,7 +16,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const PICKER_MEDIA_ITEMS_URL = "https://photospicker.googleapis.com/v1/mediaItems";
-const MAX_IMPORT_ITEMS = 1000;
+const MAX_IMPORT_ITEMS = 2000;
 const DOWNLOAD_CONCURRENCY = 8;
 const INGEST_CHUNK_SIZE = 25;
 const PER_PHOTO_TIMEOUT_MS = 12_000;

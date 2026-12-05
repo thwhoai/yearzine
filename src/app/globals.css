@@ -195,9 +195,10 @@ body {
   filter: url(#yz-duotone-terracotta);
 }
 
-/* Subtle 50% Kodak Portra 400 grade on iPhone frames (never overrides duotone washes) */
+/* Kodak Portra 400 analog color grade on non-duotone magazine photos */
 [data-film="portra_50"]
-  img[data-iphone="true"]:not([data-duotone="true"]):not(.yz-duotone-cobalt):not(.yz-duotone-olive):not(.yz-duotone-terracotta) {
+  .yz-page
+  img:not([data-duotone="true"]):not(.yz-duotone-cobalt):not(.yz-duotone-olive):not(.yz-duotone-terracotta) {
   filter: url(#yz-film-portra50);
 }
 
@@ -211,8 +212,14 @@ body {
 .yz-editable:empty::before {
   content: attr(data-placeholder);
   color: currentColor;
-  opacity: 0.48;
+  opacity: 0;
   pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.yz-editable[contenteditable="true"]:empty:hover::before,
+.yz-editable[contenteditable="true"]:empty:focus::before {
+  opacity: 0.55;
 }
 
 .yz-editable[contenteditable="true"]:hover {

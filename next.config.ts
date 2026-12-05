@@ -6,7 +6,13 @@ const nextConfig: NextConfig = {
   output: "standalone",
   // Keep native/heavy server-only packages out of the bundler so they resolve
   // from node_modules at runtime (Chromium driver, EXIF worker threads, sharp).
-  serverExternalPackages: ["playwright", "playwright-core", "exifr", "sharp"],
+  serverExternalPackages: [
+    "playwright",
+    "playwright-core",
+    "exifr",
+    "sharp",
+    "heic-convert",
+  ],
 };
 
 export default nextConfig;

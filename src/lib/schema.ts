@@ -156,6 +156,8 @@ export const spreadPlanSchema = z.object({
   note: z.string().optional(),
   /** Map from photoId -> grounded inline-editable caption. */
   captions: z.record(z.string(), z.string()).default({}),
+  /** Map from photoId -> CSS object-position focal point (e.g. "50% 28%"). */
+  focalPoints: z.record(z.string(), z.string()).default({}),
   pageNumberStart: z.number().int().positive().optional(),
 });
 

@@ -68,14 +68,31 @@ export function GiantMonthOpenerSpread({
         .filter((loc): loc is string => Boolean(loc)),
     ),
   );
-  const leftTopKicker =
-    uniqueCities.length > 0 ? uniqueCities.join(" · ") : "Chapter opener";
+  const uniqueDates = Array.from(
+    new Set(
+      frames
+        .map((f) => f.dateStamp?.trim())
+        .filter((d): d is string => Boolean(d)),
+    ),
+  );
   const leftTopDate =
-    dedupeDateRange(spread.dateRangeLabel) || String(issue.year);
+    dedupeDateRange(spread.dateRangeLabel) ||
+    uniqueDates[0] ||
+    String(issue.year);
 
   const rightHeadline = spread.headline
     ? stripTrailingDate(spread.headline, spread.dateRangeLabel)
-    : `${openerWord} chapter`;
+    : openerWord;
+
+  const groundedFallback =
+    spread.chapterLabel &&
+    spread.chapterLabel.trim().toLowerCase() !== rightHeadline.toLowerCase()
+      ? spread.chapterLabel.trim()
+      : uniqueDates[0] ||
+        `${frames.length} ${frames.length === 1 ? "frame" : "frames"}`;
+
+  const leftTopKicker =
+    uniqueCities.length > 0 ? uniqueCities.join(" · ") : groundedFallback;
 
   const noteValue = (spread.note ?? "").trim();
 
@@ -186,6 +203,11 @@ export function GiantMonthOpenerSpread({
                       width: "100%",
                       height: "100%",
                       objectFit: "cover",
+                      objectPosition:
+                        spread.focalPoints?.[photo.id] ??
+                        (photo.aspectRatio && photo.aspectRatio < 0.9
+                          ? "50% 28%"
+                          : "50% 50%"),
                       display: "block",
                     }}
                   />
@@ -379,6 +401,11 @@ export function GiantMonthOpenerSpread({
                       width: "100%",
                       height: "100%",
                       objectFit: "cover",
+                      objectPosition:
+                        spread.focalPoints?.[photo.id] ??
+                        (photo.aspectRatio && photo.aspectRatio < 0.9
+                          ? "50% 28%"
+                          : "50% 50%"),
                       display: "block",
                     }}
                   />

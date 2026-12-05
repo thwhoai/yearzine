@@ -44,7 +44,7 @@ function formatBandWindow(frames: PhotoAsset[], fallback: string): string {
   return fallback;
 }
 
-function formatTransitKicker(spread: SpreadPlan): string {
+function formatTransitKicker(spread: SpreadPlan, frameCount: number): string {
   const datePart = dedupeDateRange(spread.dateRangeLabel);
   const chapter = (spread.chapterLabel ?? "").trim();
   let headline = (spread.headline ?? "").trim();
@@ -75,7 +75,7 @@ function formatTransitKicker(spread: SpreadPlan): string {
   if (headline && datePart && headline.toLowerCase() !== datePart.toLowerCase()) {
     return `${headline} · ${datePart}`;
   }
-  return datePart || headline || "Chronological sequence";
+  return datePart || headline || `${frameCount} frames`;
 }
 
 function groupTransitPhotos(photos: PhotoAsset[]): TransitBand[] {
@@ -186,18 +186,21 @@ export function WrappedIndexSpread({
         </div>
       );
     }
-    const isIphone = Boolean((photo as PhotoAsset & { isIphone?: boolean }).isIphone);
+    const objectPosition =
+      spread.focalPoints?.[photo.id] ??
+      (photo.aspectRatio && photo.aspectRatio < 0.9 ? "50% 28%" : "50% 50%");
     return (
       <img
         src={photo.url}
         alt={altText}
-        data-iphone={isIphone ? "true" : "false"}
+        data-iphone={photo.isIphone ? "true" : "false"}
         onError={() => markFailed(photo.id)}
         style={{
           display: "block",
           width: "100%",
           height: "100%",
           objectFit: "cover",
+          objectPosition,
         }}
       />
     );
@@ -211,7 +214,19 @@ export function WrappedIndexSpread({
     const headerInk = isLightBg ? "#f5f2ea" : "var(--ch-ink, #141413)";
     const headerMuted = isLightBg ? "#b5c4d8" : "var(--ch-muted, #575248)";
     const bandRule = isLightBg ? "#132238" : "var(--ch-rule, #d8d0c1)";
-    const kickerText = formatTransitKicker(spread);
+    const kickerText = formatTransitKicker(spread, photos.length);
+    const citiesLabel = Array.from(
+      new Set(photos.map((p) => p.locationLabel).filter(Boolean)),
+    )
+      .slice(0, 3)
+      .join(" · ");
+    const dateRangeClean = dedupeDateRange(spread.dateRangeLabel);
+    const rightHeaderSub =
+      spread.subheadline?.trim() || `${Math.min(photos.length, 9)} frames`;
+    const rightHeaderKicker =
+      citiesLabel ||
+      (dateRangeClean && dateRangeClean !== kickerText ? dateRangeClean : "") ||
+      (rightHeaderSub !== `${photos.length} frames` ? `${photos.length} frames` : issue.title);
 
     const renderFrameFigcaption = (frame: PhotoAsset) => {
       const timeLabel = multiDay
@@ -473,19 +488,18 @@ export function WrappedIndexSpread({
             }}
           >
             <div>
-              <div className="font-mono" style={{ fontSize: "12px", color: headerMuted }}>
-                Chronological sequence
-              </div>
+              {rightHeaderKicker && (
+                <div className="font-mono" style={{ fontSize: "12px", color: headerMuted }}>
+                  {rightHeaderKicker}
+                </div>
+              )}
               <EditableText
                 as="p"
-                value={
-                  spread.subheadline ||
-                  `${Math.min(photos.length, 9)} curated frames by capture time`
-                }
+                value={rightHeaderSub}
                 editable={editable}
                 onCommit={(subheadline) => onUpdateSpread?.(spread.id, { subheadline })}
                 style={{
-                  margin: "4px 0 0",
+                  margin: rightHeaderKicker ? "4px 0 0" : 0,
                   fontSize: "14px",
                   fontWeight: 500,
                   color: headerInk,

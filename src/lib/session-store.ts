@@ -115,32 +115,37 @@ export async function appendPhotosToSession(
 }
 
 /**
- * Ensures the bundled 36-photo 2026 demo archive is ingested once into
- * /tmp/yearzine-sessions/demo-2026 and cached for fast subsequent requests.
+ * Ensures the bundled 2026 demo archive in public/demo-photos is ingested once
+ * into /tmp/yearzine-sessions/demo-2026 and cached for fast subsequent requests.
  */
 export async function ensureDemoSession(): Promise<SessionRecord> {
-  const existing = await getSessionRecord(DEMO_SESSION_ID);
-  if (existing && existing.photos.length >= 30) {
-    return existing;
-  }
-
   const demoDir = path.join(process.cwd(), "public", "demo-photos");
   const entries = (await fs.readdir(demoDir))
     .filter((f) => /\.(jpe?g|png)$/i.test(f))
-    .sort();
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
-  const inputs: RawPhotoInput[] = [];
-  for (const fileName of entries) {
-    const buf = await fs.readFile(path.join(demoDir, fileName));
-    const baseId = path.parse(fileName).name;
-    inputs.push({
-      id: `demo-${baseId}`,
-      fileName,
-      mimeType: "image/jpeg",
-      buffer: buf,
-      publicUrl: `/demo-photos/${fileName}`,
-    });
+  const existing = await getSessionRecord(DEMO_SESSION_ID);
+  if (
+    existing &&
+    entries.length > 0 &&
+    existing.photos.length >= entries.length
+  ) {
+    return existing;
   }
+
+  const inputs: RawPhotoInput[] = await Promise.all(
+    entries.map(async (fileName) => {
+      const buf = await fs.readFile(path.join(demoDir, fileName));
+      const baseId = path.parse(fileName).name;
+      return {
+        id: `demo-${baseId}`,
+        fileName,
+        mimeType: /\.png$/i.test(fileName) ? "image/png" : "image/jpeg",
+        buffer: buf,
+        publicUrl: `/demo-photos/${fileName}`,
+      };
+    }),
+  );
 
   const photos = await ingestPhotoBuffers(
     inputs,

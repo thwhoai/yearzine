@@ -13,6 +13,10 @@ import { GooglePhotosPickerModal } from "@/components/GooglePhotosPickerModal";
 import { SpreadRenderer } from "@/components/templates/SpreadRenderer";
 import type { SpreadUpdatePatch } from "@/components/templates/types";
 import {
+  encodeResizedJpegFile,
+  runBrowserArchivePrepass,
+} from "@/lib/client-prepass";
+import {
   formatPrintTrim,
   type DensityPreset,
   type IssueBundle,
@@ -35,7 +39,9 @@ const CONTACT_SHEET_FRAMES = [
   { src: "/demo-photos/34.jpg", date: "08 Nov", city: "Taipei" },
 ] as const;
 
-const MAX_LOCAL_PHOTOS = 1000;
+const MAX_LOCAL_PHOTOS = 12000;
+const PREPASS_THRESHOLD = 250;
+const PREPASS_UPLOAD_BATCH = 40;
 const UPLOAD_BATCH_SIZE = 10;
 const UPLOAD_CONCURRENCY = 3;
 const ACTIVE_SESSION_STORAGE_KEY = "yearzine_active_session_id";
@@ -238,7 +244,11 @@ export function StudioApp() {
     async (
       sessionId: string,
       nextDensity: DensityPreset,
-      nextTrim: PrintTrim
+      nextTrim: PrintTrim,
+      extraCounts?: {
+        rawArchiveCount?: number;
+        clientPrepassCutCount?: number;
+      }
     ): Promise<IssueBundle> => {
       pipelineAbortRef.current?.abort();
       const controller = new AbortController();
@@ -259,6 +269,12 @@ export function StudioApp() {
           sessionId,
           density: nextDensity,
           trim: nextTrim,
+          ...(extraCounts?.rawArchiveCount !== undefined
+            ? { rawArchiveCount: extraCounts.rawArchiveCount }
+            : {}),
+          ...(extraCounts?.clientPrepassCutCount !== undefined
+            ? { clientPrepassCutCount: extraCounts.clientPrepassCutCount }
+            : {}),
         }),
       });
 
@@ -392,7 +408,7 @@ export function StudioApp() {
     setErrorMessage(null);
     setPdfErrorMessage(null);
     setUploadNotice(null);
-    setBusyMessage("Initializing 2026 Demo Issue (36 photos)...");
+    setBusyMessage("Initializing 2026 Demo Issue (100 photos)...");
     try {
       const initRes = await fetch("/api/demo/init", { method: "POST" });
       if (!initRes.ok) {
@@ -443,8 +459,6 @@ export function StudioApp() {
 
       setErrorMessage(null);
       setUploadNotice(null);
-      setUploadProgress({ uploaded: 0, total: imageFiles.length });
-      setBusyMessage(`Creating session for ${imageFiles.length} photos...`);
 
       let serverSkippedCount = 0;
       let serverCapped = false;
@@ -460,6 +474,255 @@ export function StudioApp() {
           );
         }
         const { sessionId } = (await sessionRes.json()) as { sessionId: string };
+
+        if (imageFiles.length > PREPASS_THRESHOLD) {
+          setUploadProgress({ uploaded: 0, total: imageFiles.length });
+          setBusyMessage(
+            `Pre-screening 0 / ${imageFiles.length.toLocaleString()} local frames on device…`
+          );
+
+          const prepass = await runBrowserArchivePrepass(
+            imageFiles,
+            (phase, current, total) => {
+              setUploadProgress({ uploaded: current, total });
+              setBusyMessage(
+                phase === "screening"
+                  ? `Pre-screening ${current.toLocaleString()} / ${total.toLocaleString()} local frames on device…`
+                  : `Encoding ${current} / ${total} sharpest candidates…`
+              );
+            },
+            controller.signal
+          );
+
+          if (prepass.candidates.length === 0) {
+            throw new Error(
+              "All frames were filtered during pre-screening (screenshots, dark frames, or duplicates)."
+            );
+          }
+
+          setUploadProgress({
+            uploaded: 0,
+            total: prepass.candidates.length,
+          });
+          setBusyMessage(
+            `Uploading 0 / ${prepass.candidates.length} sharpest candidates…`
+          );
+
+          const candidateBatches: typeof prepass.candidates[] = [];
+          for (
+            let i = 0;
+            i < prepass.candidates.length;
+            i += PREPASS_UPLOAD_BATCH
+          ) {
+            candidateBatches.push(
+              prepass.candidates.slice(i, i + PREPASS_UPLOAD_BATCH)
+            );
+          }
+
+          let nextBatchIdx = 0;
+          let uploadedCount = 0;
+          const photoIdByTempKey = new Map<string, string>();
+
+          const prepassWorker = async () => {
+            while (true) {
+              if (controller.signal.aborted) return;
+              const myIdx = nextBatchIdx++;
+              if (myIdx >= candidateBatches.length) return;
+              const batch = candidateBatches[myIdx];
+
+              const formData = new FormData();
+              formData.append(
+                "clientMeta",
+                JSON.stringify(batch.map((c) => c.clientMeta))
+              );
+              for (const item of batch) {
+                formData.append("files", item.uploadFile);
+              }
+
+              const uploadRes = await fetch(
+                `/api/sessions/${encodeURIComponent(sessionId)}/photos`,
+                {
+                  method: "POST",
+                  body: formData,
+                  signal: controller.signal,
+                }
+              );
+              const uploadPayload = (await uploadRes.json().catch(() => null)) as {
+                error?: string;
+                ingestedAssets?: PhotoAsset[];
+                skipped?: { fileName: string; reason: string }[];
+                cappedAtMax?: boolean;
+              } | null;
+
+              if (!uploadRes.ok) {
+                throw new Error(
+                  uploadPayload?.error ||
+                    `Candidate batch upload failed (${uploadRes.status})`
+                );
+              }
+
+              for (const asset of uploadPayload?.ingestedAssets ?? []) {
+                photoIdByTempKey.set(asset.fileName, asset.id);
+              }
+              if (uploadPayload?.skipped?.length) {
+                serverSkippedCount += uploadPayload.skipped.length;
+              }
+              if (uploadPayload?.cappedAtMax) {
+                serverCapped = true;
+              }
+
+              uploadedCount += batch.length;
+              setBusyMessage(
+                `Uploading ${uploadedCount} / ${prepass.candidates.length} sharpest candidates…`
+              );
+              setUploadProgress({
+                uploaded: uploadedCount,
+                total: prepass.candidates.length,
+              });
+            }
+          };
+
+          await Promise.all(
+            Array.from(
+              { length: Math.min(UPLOAD_CONCURRENCY, candidateBatches.length) },
+              () => prepassWorker()
+            )
+          );
+
+          if (controller.signal.aborted) return;
+
+          setUploadProgress(null);
+          setBusyMessage("Curating sharpest candidates into spreads…");
+          setRetryTarget({ kind: "generate", sessionId, density, trim });
+          const generated = await generateIssueForSession(
+            sessionId,
+            density,
+            trim,
+            {
+              rawArchiveCount: prepass.rawCount,
+              clientPrepassCutCount: prepass.prepassCutCount,
+            }
+          );
+
+          // Stage B: Selective high-res promotion (1800px print JPEGs) ONLY for placed spread plates
+          const placedIds = Array.from(
+            new Set(generated.issuePlan.spreads.flatMap((s) => s.photoIds))
+          );
+          const photoAssetById = new Map(
+            generated.photos.map((p) => [p.id, p])
+          );
+          const promoteQueue: {
+            photoId: string;
+            fileName: string;
+            originalFile: File;
+          }[] = [];
+
+          for (const pid of placedIds) {
+            const asset = photoAssetById.get(pid);
+            const orig = asset
+              ? prepass.originalFileByTempKey.get(asset.fileName)
+              : undefined;
+            if (asset && orig) {
+              promoteQueue.push({
+                photoId: pid,
+                fileName: asset.fileName,
+                originalFile: orig,
+              });
+            }
+          }
+
+          let finalBundle = generated;
+          if (promoteQueue.length > 0 && !controller.signal.aborted) {
+            setUploadProgress({ uploaded: 0, total: promoteQueue.length });
+            setBusyMessage(
+              `Promoting ${promoteQueue.length} print plates to 1800px…`
+            );
+
+            let promotedCount = 0;
+            const PROMOTE_BATCH = 10;
+            const promotedAssetMap = new Map<string, PhotoAsset>();
+
+            for (let i = 0; i < promoteQueue.length; i += PROMOTE_BATCH) {
+              if (controller.signal.aborted) break;
+              const slice = promoteQueue.slice(i, i + PROMOTE_BATCH);
+              const encodedFiles = await Promise.all(
+                slice.map((item) =>
+                  encodeResizedJpegFile(
+                    item.originalFile,
+                    item.fileName,
+                    1800,
+                    0.9
+                  )
+                )
+              );
+
+              const replaceMap: Record<string, string> = {};
+              const promoteForm = new FormData();
+              for (let j = 0; j < slice.length; j++) {
+                replaceMap[encodedFiles[j].name] = slice[j].photoId;
+                promoteForm.append("files", encodedFiles[j]);
+              }
+              promoteForm.append("replaceMap", JSON.stringify(replaceMap));
+
+              const promoteRes = await fetch(
+                `/api/sessions/${encodeURIComponent(sessionId)}/photos`,
+                {
+                  method: "POST",
+                  body: promoteForm,
+                  signal: controller.signal,
+                }
+              );
+
+              if (promoteRes.ok) {
+                const promoteJson = (await promoteRes
+                  .json()
+                  .catch(() => null)) as {
+                  ingestedAssets?: PhotoAsset[];
+                } | null;
+                for (const asset of promoteJson?.ingestedAssets ?? []) {
+                  const sep = asset.url.includes("?") ? "&" : "?";
+                  promotedAssetMap.set(asset.id, {
+                    ...asset,
+                    url: `${asset.url}${sep}hi=${Date.now()}`,
+                  });
+                }
+              }
+
+              promotedCount += slice.length;
+              setUploadProgress({
+                uploaded: promotedCount,
+                total: promoteQueue.length,
+              });
+              setBusyMessage(
+                `Promoting ${promotedCount} / ${promoteQueue.length} print plates to 1800px…`
+              );
+            }
+
+            if (promotedAssetMap.size > 0) {
+              finalBundle = {
+                ...generated,
+                photos: generated.photos.map(
+                  (p) => promotedAssetMap.get(p.id) ?? p
+                ),
+              };
+            }
+          }
+
+          setUploadNotice(
+            `Pre-screened ${prepass.rawCount.toLocaleString()} frames on device -> uploaded ${prepass.candidates.length} candidates -> promoted ${promoteQueue.length} print plates.`
+          );
+          setBundle(finalBundle);
+          setDensity(finalBundle.issuePlan.density);
+          setTrim(finalBundle.issuePlan.trim);
+          setHasUserEdits(false);
+          setActiveSpreadIndex(0);
+          setViewMode("book");
+          saveActiveSessionMeta(finalBundle.sessionId, 0);
+          return;
+        }
+
+        setUploadProgress({ uploaded: 0, total: imageFiles.length });
+        setBusyMessage(`Creating session for ${imageFiles.length} photos...`);
 
         const batches: File[][] = [];
         for (let i = 0; i < imageFiles.length; i += UPLOAD_BATCH_SIZE) {
@@ -981,7 +1244,7 @@ export function StudioApp() {
                   fontWeight: 600,
                 }}
               >
-                Generate 2026 Demo Issue (36 photos)
+                Generate 2026 Demo Issue (100 photos)
               </button>
               {busyMessage && !pipelineStages && !uploadProgress && (
                 <span
@@ -1035,7 +1298,7 @@ export function StudioApp() {
                 className="font-mono"
                 style={{ fontSize: "12px", color: "var(--studio-muted)" }}
               >
-                Singapore · Penang · Tokyo · Kyoto · Taipei · 36 plates
+                Singapore · Penang · Tokyo · Kyoto · Taipei · 100 plates
               </span>
             </div>
 
@@ -1157,9 +1420,9 @@ export function StudioApp() {
                     lineHeight: 1.45,
                   }}
                 >
-                  Drop up to 1,000 photos (JPEG, PNG, WebP, AVIF) or
-                  select a local folder. EXIF dates, GPS coordinates, and near-duplicate
-                  bursts are grouped automatically.
+                  Drop up to 12,000 photos or a full-year folder (JPEG, PNG,
+                  HEIC, WebP, AVIF). Archives over 250 frames are pre-screened
+                  on your device before curation.
                 </p>
               </div>
 
@@ -1304,8 +1567,8 @@ export function StudioApp() {
                     lineHeight: 1.45,
                   }}
                 >
-                  Pick albums or up to 1,000 frames directly through the Google
-                  Photos Picker API and compose them into a print issue.
+                  Select up to 2,000 photos per batch (stack batches up to
+                  12,000) through the Google Photos Picker API.
                 </p>
               </div>
 
@@ -1500,7 +1763,7 @@ export function StudioApp() {
             className="yz-seg-group"
             role="group"
             aria-label="Portra 400 film grade"
-            title="Applies a 50% Kodak Portra 400 color grade to iPhone frames"
+            title="Applies an 80% Kodak Portra 400 analog color grade to magazine photographs"
           >
             <span
               style={{
@@ -1546,6 +1809,18 @@ export function StudioApp() {
             Decisions ({decisions.totalCut} cut ·{" "}
             {decisions.critic.scoreAfter.toFixed(1)})
           </button>
+
+          {bundle.sessionId !== "demo-2026" && (
+            <button
+              type="button"
+              className="yz-btn"
+              style={{ padding: "5px 8px", fontSize: "12px" }}
+              disabled={isBusy}
+              onClick={() => setGoogleModalOpen(true)}
+            >
+              + Add batch
+            </button>
+          )}
 
           <button
             type="button"
@@ -1890,6 +2165,15 @@ export function StudioApp() {
             setActiveSpreadIndex(targetIdx);
             setViewMode("book");
           }
+        }}
+      />
+
+      <GooglePhotosPickerModal
+        open={googleModalOpen}
+        sessionId={bundle.sessionId !== "demo-2026" ? bundle.sessionId : null}
+        onClose={() => setGoogleModalOpen(false)}
+        onImported={(sessionId) => {
+          void handleGoogleImported(sessionId);
         }}
       />
     </div>

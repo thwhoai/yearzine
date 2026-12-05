@@ -55,7 +55,7 @@ export async function POST(request: NextRequest) {
       },
       body: JSON.stringify({
         pickingConfig: {
-          maxItemCount: "1000",
+          maxItemCount: "2000",
         },
       }),
       cache: "no-store",

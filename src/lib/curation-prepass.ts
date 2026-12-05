@@ -20,8 +20,9 @@ export interface CurationPrepassResult {
   clusters: Map<string, string[]>;
 }
 
-const TEMPORAL_WINDOW = 35;
+const TEMPORAL_WINDOW = 60;
 const DHASH_BUCKET_SCAN_CAP = 40;
+const EVENT_WINDOW_SEC = 2700; // 45-minute same-event deduplication window
 
 /**
  * Checks whether a photo's aspect ratio looks like a tall mobile screenshot
@@ -184,8 +185,8 @@ export async function runCurationPrepass(
       let dtSec: number | null = null;
       if (captureMs[i] !== null && captureMs[j] !== null) {
         dtSec = Math.abs(captureMs[j]! - captureMs[i]!) / 1000;
-        if (dtSec > 120) {
-          // Sorted by capture time, so further neighbors exceed 120s too; only dHash could match.
+        if (dtSec > EVENT_WINDOW_SEC) {
+          // Sorted by capture time, so further neighbors exceed 45m too; only tight dHash could match.
           if (
             a.perceptualHash &&
             b.perceptualHash &&
@@ -197,23 +198,44 @@ export async function runCurationPrepass(
         }
       }
 
-      const dHashMatch = Boolean(
-        a.perceptualHash &&
-          b.perceptualHash &&
-          hammingDistanceHex(a.perceptualHash, b.perceptualHash) <= 15,
-      );
+      const dHashDist =
+        a.perceptualHash && b.perceptualHash
+          ? hammingDistanceHex(a.perceptualHash, b.perceptualHash)
+          : null;
 
-      const rgbMatch = Boolean(
+      const dHashMatch = dHashDist !== null && dHashDist <= 15;
+
+      const rgbCosine =
+        rgbSigs[i] && rgbSigs[j]
+          ? cosineSimilarity(rgbSigs[i]!, rgbSigs[j]!)
+          : null;
+
+      // 45-min same-event cluster (visual similarity + dHash)
+      const eventClusterMatch = Boolean(
         dtSec !== null &&
-          dtSec <= 120 &&
-          rgbSigs[i] &&
-          rgbSigs[j] &&
-          cosineSimilarity(rgbSigs[i]!, rgbSigs[j]!) >= 0.88,
+          dtSec <= EVENT_WINDOW_SEC &&
+          rgbCosine !== null &&
+          rgbCosine >= 0.91 &&
+          dHashDist !== null &&
+          dHashDist <= 22,
       );
 
-      const rapidBurstMatch = dtSec !== null && dtSec <= 12;
+      // 10-min sub-event cosine cluster
+      const subEventRgbMatch = Boolean(
+        dtSec !== null &&
+          dtSec <= 600 &&
+          rgbCosine !== null &&
+          rgbCosine >= 0.88,
+      );
 
-      if (dHashMatch || rgbMatch || rapidBurstMatch) {
+      const rapidBurstMatch = dtSec !== null && dtSec <= 15;
+
+      if (
+        dHashMatch ||
+        eventClusterMatch ||
+        subEventRgbMatch ||
+        rapidBurstMatch
+      ) {
         union(i, j);
       }
     }

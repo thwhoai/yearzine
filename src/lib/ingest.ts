@@ -1,11 +1,20 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import heicConvert from "heic-convert";
 import sharp from "sharp";
 
 import { extractPhotoMetadata } from "./exif";
 import { resolveLocationLabel } from "./gazetteer";
-import type { PhotoAsset } from "./schema";
+import type { GeoPoint, PhotoAsset } from "./schema";
+
+export interface ClientPhotoMetadata {
+  capturedAt?: string | null;
+  gps?: { latitude: number; longitude: number } | null;
+  isIphone?: boolean;
+  originalWidth?: number | null;
+  originalHeight?: number | null;
+}
 
 export interface RawPhotoInput {
   id?: string;
@@ -16,6 +25,8 @@ export interface RawPhotoInput {
   publicUrl?: string;
   /** Optional upstream camera-model hint (e.g. Google Photos Picker mediaFileMetadata). */
   isIphone?: boolean;
+  /** Optional EXIF/dimension metadata extracted on-device before 512px downscale. */
+  clientMeta?: ClientPhotoMetadata;
 }
 
 export interface SkippedPhotoItem {
@@ -29,6 +40,53 @@ export interface IngestPhotoReport {
 }
 
 const INGEST_CONCURRENCY = 12;
+const HEIC_FTYP_BRANDS = new Set(["heic", "heix", "mif1", "msf1"]);
+
+function isHeicInput(
+  buffer: Buffer,
+  mimeType: string,
+  fileName: string,
+): boolean {
+  if (/^image\/hei[cf](-sequence)?$/i.test(mimeType.trim())) {
+    return true;
+  }
+  if (/\.(heic|heif)$/i.test(fileName.trim())) {
+    return true;
+  }
+  if (buffer.length >= 12 && buffer.subarray(4, 8).toString("ascii") === "ftyp") {
+    const brand = buffer.subarray(8, 12).toString("ascii").toLowerCase();
+    if (HEIC_FTYP_BRANDS.has(brand)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function normalizeClientCapturedAt(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString();
+}
+
+function normalizeClientGps(
+  gps: { latitude: number; longitude: number } | null | undefined,
+): GeoPoint | null {
+  if (!gps) return null;
+  if (
+    typeof gps.latitude === "number" &&
+    typeof gps.longitude === "number" &&
+    Number.isFinite(gps.latitude) &&
+    Number.isFinite(gps.longitude) &&
+    gps.latitude >= -90 &&
+    gps.latitude <= 90 &&
+    gps.longitude >= -180 &&
+    gps.longitude <= 180
+  ) {
+    return { latitude: gps.latitude, longitude: gps.longitude };
+  }
+  return null;
+}
 
 /** Format ISO timestamp deterministically as DD/MM/YY. */
 function formatDateStamp(iso: string | null): string | null {
@@ -140,10 +198,24 @@ async function processSinglePhoto(
     file.id ??
     `${path.parse(file.fileName).name.replace(/[^a-zA-Z0-9_-]/g, "") || "photo"}-${crypto.randomBytes(3).toString("hex")}`;
 
-  const [exif, meta, thumbBuffer] = await Promise.all([
-    extractPhotoMetadata(file.buffer, file.fileName),
-    sharp(file.buffer).metadata(),
-    sharp(file.buffer)
+  const isHeic = isHeicInput(file.buffer, file.mimeType, file.fileName);
+
+  // Extract EXIF from the raw container (including raw .heic) BEFORE pixel decode.
+  const exif = await extractPhotoMetadata(file.buffer, file.fileName);
+
+  const pixelBuffer = isHeic
+    ? Buffer.from(
+        await heicConvert({
+          buffer: file.buffer,
+          format: "JPEG",
+          quality: 0.9,
+        }),
+      )
+    : file.buffer;
+
+  const [meta, thumbBuffer] = await Promise.all([
+    sharp(pixelBuffer).metadata(),
+    sharp(pixelBuffer)
       .rotate()
       .resize({
         width: 512,
@@ -160,10 +232,13 @@ async function processSinglePhoto(
     ? Promise.resolve()
     : (async () => {
         const origPath = path.join(originalsDir, `${id}.jpg`);
-        if (file.mimeType === "image/jpeg" || file.mimeType === "image/jpg") {
-          await fs.writeFile(origPath, file.buffer);
+        if (
+          !isHeic &&
+          (file.mimeType === "image/jpeg" || file.mimeType === "image/jpg")
+        ) {
+          await fs.writeFile(origPath, pixelBuffer);
         } else {
-          await sharp(file.buffer)
+          await sharp(pixelBuffer)
             .rotate()
             .jpeg({ quality: 92, mozjpeg: true })
             .toFile(origPath);
@@ -177,13 +252,26 @@ async function processSinglePhoto(
   ]);
 
   const orientation = meta.orientation ?? exif.orientation;
-  const swapAxes = orientation !== null && orientation >= 5 && orientation <= 8;
+  const swapAxes =
+    !isHeic && orientation !== null && orientation >= 5 && orientation <= 8;
   const rawW = meta.width ?? exif.width;
   const rawH = meta.height ?? exif.height;
-  const width = swapAxes ? rawH : rawW;
-  const height = swapAxes ? rawW : rawH;
+  const decodedWidth = swapAxes ? rawH : rawW;
+  const decodedHeight = swapAxes ? rawW : rawH;
+  const width =
+    file.clientMeta?.originalWidth && file.clientMeta.originalWidth > 0
+      ? Math.round(file.clientMeta.originalWidth)
+      : decodedWidth;
+  const height =
+    file.clientMeta?.originalHeight && file.clientMeta.originalHeight > 0
+      ? Math.round(file.clientMeta.originalHeight)
+      : decodedHeight;
   const aspectRatio =
     width && height ? Number((width / height).toFixed(3)) : null;
+
+  const capturedAt =
+    exif.capturedAt ?? normalizeClientCapturedAt(file.clientMeta?.capturedAt);
+  const gps = exif.gps ?? normalizeClientGps(file.clientMeta?.gps);
 
   return {
     id,
@@ -193,12 +281,12 @@ async function processSinglePhoto(
       file.publicUrl ??
       `/api/sessions/${encodeURIComponent(sessionId)}/photos/${encodeURIComponent(id)}?variant=orig`,
     thumbUrl: `/api/sessions/${encodeURIComponent(sessionId)}/photos/${encodeURIComponent(id)}?variant=thumb`,
-    capturedAt: exif.capturedAt,
-    dateStamp: formatDateStamp(exif.capturedAt),
-    timeStamp: formatTimeStamp(exif.capturedAt),
-    monthIndex: getMonthIndex(exif.capturedAt),
-    gps: exif.gps,
-    locationLabel: resolveLocationLabel(exif.gps),
+    capturedAt,
+    dateStamp: formatDateStamp(capturedAt),
+    timeStamp: formatTimeStamp(capturedAt),
+    monthIndex: getMonthIndex(capturedAt),
+    gps,
+    locationLabel: resolveLocationLabel(gps),
     width,
     height,
     aspectRatio,
@@ -207,7 +295,9 @@ async function processSinglePhoto(
     burstGroupId: null,
     clarityScore: visual.clarityScore,
     meanLuma: visual.meanLuma,
-    isIphone: Boolean(file.isIphone || exif.isIphone),
+    isIphone: Boolean(
+      file.isIphone || exif.isIphone || file.clientMeta?.isIphone,
+    ),
   };
 }
 

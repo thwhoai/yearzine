@@ -162,13 +162,15 @@ export function DuotoneMonthSpread({
         </div>
       );
     }
-    const isIphone = Boolean((photo as PhotoAsset & { isIphone?: boolean }).isIphone);
+    const objectPosition =
+      spread.focalPoints?.[photo.id] ??
+      (photo.aspectRatio && photo.aspectRatio < 0.9 ? "50% 28%" : "50% 50%");
     return (
       <img
         src={photo.url}
         alt={altText}
         className={duotoneClass}
-        data-iphone={isIphone ? "true" : "false"}
+        data-iphone={photo.isIphone ? "true" : "false"}
         data-duotone={duotoneClass ? "true" : "false"}
         onError={() => markFailed(photo.id)}
         style={{
@@ -176,6 +178,7 @@ export function DuotoneMonthSpread({
           width: "100%",
           height: "100%",
           objectFit: "cover",
+          objectPosition,
         }}
       />
     );

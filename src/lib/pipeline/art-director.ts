@@ -15,11 +15,9 @@ import {
 import {
   chapterColorSchema,
   directionContractSchema,
-  duotonePresetSchema,
   type ChapterColor,
   type DensityPreset,
   type DirectionContract,
-  type DuotonePreset,
   type IssuePlan,
   type PrintTrim,
   type SpreadPlan,
@@ -43,7 +41,6 @@ const geminiArtDirectionSchema = z.object({
       z.object({
         spreadId: z.string().min(1),
         chapterColor: chapterColorSchema,
-        duotone: duotonePresetSchema,
       }),
     )
     .optional(),
@@ -56,16 +53,17 @@ function styleSpreadsDeterministically(
   isDemo: boolean,
 ): SpreadPlan[] {
   const palette = seedBrief.paletteOrder;
-  const duotones = seedBrief.duotoneOrder;
   let colorIdx = 0;
-  let duoIdx = 0;
 
   return spreads.map((sp, idx) => {
     const pageNumberStart = idx * 2 + 1;
+    const safeTemplate =
+      sp.template === "duotone_month" ? "personal_memory" : sp.template;
 
     if (idx === 0) {
       return {
         ...sp,
+        template: safeTemplate,
         density,
         chapterColor: "paper",
         duotone: "none",
@@ -73,17 +71,20 @@ function styleSpreadsDeterministically(
       };
     }
 
-    // Preserve calibrated demo spread colors/duotones while varying Spread 5 & 8 by density.
+    // Preserve calibrated compact demo spread colors while forcing duotone: "none".
     if (isDemo && spreads.length === 8) {
       return {
         ...sp,
+        template: safeTemplate,
+        duotone: "none",
         pageNumberStart,
       };
     }
 
-    if (sp.template === "quiet_spread") {
+    if (safeTemplate === "quiet_spread") {
       return {
         ...sp,
+        template: safeTemplate,
         density: "quiet",
         chapterColor: "paper",
         duotone: "none",
@@ -91,9 +92,10 @@ function styleSpreadsDeterministically(
       };
     }
 
-    if (sp.template === "personal_memory") {
+    if (safeTemplate === "personal_memory") {
       return {
         ...sp,
+        template: safeTemplate,
         density: density === "loud" ? "editorial" : density,
         chapterColor: "paper",
         duotone: "none",
@@ -101,25 +103,14 @@ function styleSpreadsDeterministically(
       };
     }
 
-    if (sp.template === "duotone_month") {
-      const wash: DuotonePreset =
-        density === "quiet" ? "olive" : duotones[duoIdx++ % duotones.length];
-      return {
-        ...sp,
-        density: density === "loud" ? "editorial" : density,
-        chapterColor: "paper",
-        duotone: wash,
-        pageNumberStart,
-      };
-    }
-
-    if (sp.template === "giant_month_opener") {
+    if (safeTemplate === "giant_month_opener") {
       const color: ChapterColor =
         density === "quiet"
           ? "paper"
           : palette[colorIdx++ % palette.length];
       return {
         ...sp,
+        template: safeTemplate,
         density: density === "quiet" ? "editorial" : "loud",
         chapterColor: color,
         duotone: "none",
@@ -139,6 +130,7 @@ function styleSpreadsDeterministically(
 
     return {
       ...sp,
+      template: safeTemplate,
       density: density === "quiet" ? "editorial" : "loud",
       chapterColor: stockColor,
       duotone: "none",
@@ -178,7 +170,7 @@ function buildFallbackDirection(
       ? "high-chroma chapter stocks, split condensed openers, and brisk visual rhythm"
       : density === "quiet"
         ? "uncoated archival paper, wide margins, and unhurried pacing"
-        : "alternating saturated openers, full-bleed spreads, and cobalt or terracotta plates";
+        : "alternating saturated openers, full-bleed color spreads, and calm paper intervals";
 
   return {
     thesis,
@@ -236,12 +228,12 @@ export async function runArtDirector(
       photoCount: s.photoIds.length,
     }));
 
-    const systemInstruction = `You are Agent 3 (Art Director) for Yearzine, an independent print photography magazine combining Popeye / Casa Brutus energy with Apartamento paper restraint.
-Return JSON matching { "direction": { thesis, ownWorld, story, skeleton, form }, "spreadStyling"?: [{ spreadId, chapterColor, duotone }] }.
+    const systemInstruction = `You are Agent 3 (Art Director) for Yearzine, an independent full-color print photography magazine combining Popeye / Casa Brutus energy with Apartamento paper restraint.
+Return JSON matching { "direction": { thesis, ownWorld, story, skeleton, form }, "spreadStyling"?: [{ spreadId, chapterColor }] }.
 Rules:
 1. Keep direction.thesis to a crisp 1-2 sentence print note (<= 140 chars, zero buzzwords or generic AI hype). Write all fields in natural sentence case, zero ALL-CAPS spam.
 2. Incorporate the mood directive naturally without inventing fake events or exposing internal parameters.
-3. For spreadStyling (optional), keep cover_contents and quiet_spread on "paper" with duotone "none"; keep loud openers on saturated stock ("canary", "sky", "rose", "vermilion") with duotone "none"; keep duotone_month on "paper" with "cobalt", "olive", or "terracotta".`;
+3. All spreads are FULL COLOR (never duotone). Keep cover_contents, personal_memory, and quiet_spread on "paper"; assign bold saturated stocks ("canary", "sky", "navy", "rose", "vermilion") to giant_month_opener and wrapped_index.`;
 
     try {
       const res = await callGeminiJson({
@@ -249,7 +241,7 @@ Rules:
         systemInstruction,
         parts: [
           {
-            text: `Density preset: ${density}\nTrim: ${trim}\nCreative mood: ${seedBrief.leadMood}\nPalette order: ${seedBrief.paletteOrder.join(", ")}\nDuotone order: ${seedBrief.duotoneOrder.join(", ")}\nTotal ingested: ${session.photos.length}, kept: ${editorOutput.keptPhotos.length}, cut: ${editorOutput.cutPhotos.length}\nSpreads:\n${JSON.stringify(spreadBriefs)}`,
+            text: `Density preset: ${density}\nTrim: ${trim}\nCreative mood: ${seedBrief.leadMood}\nPalette order: ${seedBrief.paletteOrder.join(", ")}\nTotal ingested: ${session.photos.length}, kept: ${editorOutput.keptPhotos.length}, cut: ${editorOutput.cutPhotos.length}\nSpreads:\n${JSON.stringify(spreadBriefs)}`,
           },
         ],
         schema: geminiArtDirectionSchema,
@@ -267,24 +259,14 @@ Rules:
         );
         spreads = spreads.map((sp, idx) => {
           if (idx === 0 || sp.template === "quiet_spread" || sp.template === "personal_memory") {
-            return sp;
+            return { ...sp, duotone: "none" };
           }
           const custom = styleMap.get(sp.id);
-          if (!custom) return sp;
+          if (!custom) return { ...sp, duotone: "none" };
           return {
             ...sp,
-            chapterColor:
-              sp.template === "duotone_month"
-                ? "paper"
-                : density === "quiet"
-                  ? "paper"
-                  : custom.chapterColor,
-            duotone:
-              sp.template === "duotone_month"
-                ? custom.duotone === "none"
-                  ? "cobalt"
-                  : custom.duotone
-                : "none",
+            chapterColor: density === "quiet" ? "paper" : custom.chapterColor,
+            duotone: "none",
           };
         });
       }

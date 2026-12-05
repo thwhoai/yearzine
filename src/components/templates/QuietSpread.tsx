@@ -160,6 +160,11 @@ export function QuietSpread({
                   width: "100%",
                   height: "100%",
                   objectFit: "cover",
+                  objectPosition:
+                    spread.focalPoints?.[leadPhoto.id] ??
+                    (leadPhoto.aspectRatio && leadPhoto.aspectRatio < 0.9
+                      ? "50% 28%"
+                      : "50% 50%"),
                   display: "block",
                 }}
               />
@@ -375,6 +380,11 @@ export function QuietSpread({
                             width: "100%",
                             height: "100%",
                             objectFit: "cover",
+                            objectPosition:
+                              spread.focalPoints?.[photo.id] ??
+                              (photo.aspectRatio && photo.aspectRatio < 0.9
+                                ? "50% 28%"
+                                : "50% 50%"),
                             display: "block",
                           }}
                         />

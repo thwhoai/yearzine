@@ -1,10 +1,12 @@
 import { z } from "zod";
 
+import { cosineSimilarity } from "@/lib/curation-prepass";
 import {
   callGeminiJson,
   classifyGeminiError,
   GeminiApiError,
   isGeminiConfigured,
+  type GeminiInlinePart,
 } from "@/lib/gemini";
 import type { PhotoEditorOutput } from "@/lib/pipeline/photo-editor";
 import {
@@ -13,10 +15,14 @@ import {
   type DensityPreset,
   type HeroSelection,
   type PhotoAsset,
+  type PhotoTheme,
   type PhotoTriageItem,
   type SpreadPlan,
 } from "@/lib/schema";
-import type { SessionRecord } from "@/lib/session-store";
+import {
+  readThumbnailBase64,
+  type SessionRecord,
+} from "@/lib/session-store";
 
 export interface StoryPlanDraft {
   title: string;
@@ -58,6 +64,8 @@ const SHORT_MONTHS = [
   "Dec",
 ];
 
+const THREE_HOURS_SEC = 10800;
+
 const geminiSpreadDraftSchema = z.object({
   template: spreadTemplateSchema,
   wrappedVariant: wrappedVariantSchema.optional(),
@@ -73,6 +81,15 @@ const geminiSpreadDraftSchema = z.object({
 const geminiStoryResponseSchema = z.object({
   subtitle: z.string().min(1),
   spreads: z.array(geminiSpreadDraftSchema).min(2).max(24),
+});
+
+const geminiBackfillCaptionSchema = z.object({
+  items: z.array(
+    z.object({
+      photoId: z.string().min(1),
+      visualSummary: z.string().min(1),
+    }),
+  ),
 });
 
 export function computeCollapsedDateRange(photos: PhotoAsset[]): string {
@@ -155,29 +172,159 @@ function getMinuteSpan(photos: PhotoAsset[]): {
   };
 }
 
+function buildFallbackOfflineCaption(photo: PhotoAsset): string {
+  const hour = photo.capturedAt ? new Date(photo.capturedAt).getUTCHours() : null;
+  const timeWord =
+    hour === null
+      ? "Daylight"
+      : hour < 11
+        ? "Morning"
+        : hour < 15
+          ? "Midday"
+          : hour < 19
+            ? "Afternoon"
+            : "Evening";
+  const orientationWord =
+    photo.aspectRatio !== null && photo.aspectRatio < 0.85
+      ? "vertical frame"
+      : photo.aspectRatio !== null && photo.aspectRatio > 1.35
+        ? "wide frame"
+        : "frame";
+  if (photo.locationLabel) {
+    return `${timeWord} ${orientationWord} in ${photo.locationLabel}`;
+  }
+  if (photo.timeStamp) {
+    return `${timeWord} ${orientationWord} at ${photo.timeStamp}`;
+  }
+  if (photo.dateStamp) {
+    return `${timeWord} ${orientationWord} on ${photo.dateStamp}`;
+  }
+  return `${timeWord} ${orientationWord}`;
+}
+
 export function buildPureCaptionsMap(
   photoIds: string[],
+  photosById: Map<string, PhotoAsset>,
   triageById: Map<string, PhotoTriageItem>,
   groundedCaptionIds: Set<string>,
 ): Record<string, string> {
   const captions: Record<string, string> = {};
   for (const id of photoIds) {
-    if (!groundedCaptionIds.has(id)) {
-      captions[id] = "";
-      continue;
-    }
-    const summary = triageById.get(id)?.visualSummary?.trim() ?? "";
+    const summary = groundedCaptionIds.has(id)
+      ? (triageById.get(id)?.visualSummary?.trim() ?? "")
+      : "";
     if (
       summary &&
       !summary.startsWith("Frame captured in") &&
-      !summary.startsWith("Camera roll frame")
+      !summary.startsWith("Camera roll frame") &&
+      !/^(Photo of|Frame \d+|Plate \d+|Camera frame)/i.test(summary)
     ) {
       captions[id] = summary;
     } else {
-      captions[id] = "";
+      const photo = photosById.get(id);
+      captions[id] = photo ? buildFallbackOfflineCaption(photo) : "Archival plate";
     }
   }
   return captions;
+}
+
+export function buildDefaultFocalPoints(
+  photoIds: string[],
+  photosById: Map<string, PhotoAsset>,
+): Record<string, string> {
+  const focalPoints: Record<string, string> = {};
+  for (const id of photoIds) {
+    const photo = photosById.get(id);
+    focalPoints[id] =
+      photo?.aspectRatio !== null &&
+      photo?.aspectRatio !== undefined &&
+      photo.aspectRatio < 0.9
+        ? "50% 28%"
+        : "50% 50%";
+  }
+  return focalPoints;
+}
+
+function formatThemeWords(
+  photos: PhotoAsset[],
+  triageById: Map<string, PhotoTriageItem>,
+): string {
+  const counts = new Map<PhotoTheme, number>();
+  for (const p of photos) {
+    const themes = triageById.get(p.id)?.themes ?? [];
+    for (const t of themes) {
+      counts.set(t, (counts.get(t) ?? 0) + 1);
+    }
+  }
+  const labels: Record<PhotoTheme, string> = {
+    food: "shared meals",
+    transit: "crossings and transit",
+    people: "portraits together",
+    trips: "travel stops",
+    quiet_moments: "still moments",
+    architecture: "streets and timber",
+    nature: "open water and sky",
+  };
+  const top = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 2)
+    .map(([theme]) => labels[theme]);
+  return top.join(" and ") || "everyday scenes";
+}
+
+function buildGroundedSpreadNote(
+  photos: PhotoAsset[],
+  triageById: Map<string, PhotoTriageItem>,
+): string {
+  const cities = collectUniqueCities(photos);
+  const dateRange = computeCollapsedDateRange(photos);
+  const themePhrase = formatThemeWords(photos, triageById);
+  const countWord = photos.length === 1 ? "Single frame" : `${photos.length} frames`;
+
+  if (cities.length > 0) {
+    return `${countWord} from ${cities.slice(0, 3).join(" and ")} (${dateRange}), pairing ${themePhrase}.`;
+  }
+  return `${countWord} from ${dateRange}, pairing ${themePhrase}.`;
+}
+
+function conflictsWithSpreadPhotos(
+  candidate: PhotoAsset,
+  existingPhotos: PhotoAsset[],
+  prepass: PhotoEditorOutput["prepass"],
+): boolean {
+  const candSig = prepass.signalsById.get(candidate.id);
+  const candMs = candidate.capturedAt
+    ? new Date(candidate.capturedAt).getTime()
+    : null;
+
+  for (const existing of existingPhotos) {
+    const exSig = prepass.signalsById.get(existing.id);
+    if (
+      candSig?.sceneClusterId &&
+      exSig?.sceneClusterId &&
+      candSig.sceneClusterId === exSig.sceneClusterId
+    ) {
+      return true;
+    }
+
+    if (candSig?.rgbSignature && exSig?.rgbSignature) {
+      const exMs = existing.capturedAt
+        ? new Date(existing.capturedAt).getTime()
+        : null;
+      const within3h =
+        candMs !== null &&
+        exMs !== null &&
+        Math.abs(candMs - exMs) / 1000 <= THREE_HOURS_SEC;
+
+      if (
+        within3h &&
+        cosineSimilarity(candSig.rgbSignature, exSig.rgbSignature) >= 0.9
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function pickCoverHero(
@@ -240,7 +387,7 @@ function buildDemoSpreads(
 
   const s2Ids = pickExisting(["demo-22", "demo-23", "demo-25", "demo-28"]);
   const s3Ids = pickExisting(["demo-26", "demo-27"]);
-  const s4Ids = pickExisting(["demo-15", "demo-16", "demo-17", "demo-18", "demo-33"]);
+  const s4Ids = pickExisting(["demo-15", "demo-16", "demo-17", "demo-18"]);
   const s5Ids = pickExisting([
     "demo-01",
     "demo-03",
@@ -254,7 +401,7 @@ function buildDemoSpreads(
   ]);
   const s6Ids = pickExisting(["demo-34", "demo-08", "demo-24", "demo-35"]);
   const s7Ids = pickExisting(["demo-14", "demo-29", "demo-02", "demo-11", "demo-12"]);
-  const s8Ids = pickExisting(["demo-04", "demo-19", "demo-32"]);
+  const s8Ids = pickExisting(["demo-04", "demo-19", "demo-32", "demo-33"]);
 
   const spreads: SpreadPlan[] = [
     {
@@ -269,8 +416,14 @@ function buildDemoSpreads(
       subheadline: `${keptPhotos.length} kept plates · ${cities.slice(0, 5).join(" · ")}`,
       dateRangeLabel: fullDateRange,
       vibeTags: [],
-      note: "Edited from 36 camera-roll frames into sixteen pages.",
-      captions: buildPureCaptionsMap([coverHero.id], triageById, groundedCaptionIds),
+      note: `Edited from ${editorOutput.triageItems.length} camera-roll frames into sixteen pages.`,
+      captions: buildPureCaptionsMap(
+        [coverHero.id],
+        photosById,
+        triageById,
+        groundedCaptionIds,
+      ),
+      focalPoints: buildDefaultFocalPoints([coverHero.id], photosById),
       pageNumberStart: 1,
     },
     {
@@ -285,7 +438,13 @@ function buildDemoSpreads(
       dateRangeLabel: "Jul–Aug 2026",
       vibeTags: ["Coastal surf", "Golden hour", "Open water"],
       note: "Long afternoons between Penang and Singapore — bright shoreline surf, open boat wakes, and dusk portraits.",
-      captions: buildPureCaptionsMap(s2Ids, triageById, groundedCaptionIds),
+      captions: buildPureCaptionsMap(
+        s2Ids,
+        photosById,
+        triageById,
+        groundedCaptionIds,
+      ),
+      focalPoints: buildDefaultFocalPoints(s2Ids, photosById),
       pageNumberStart: 3,
     },
     {
@@ -300,22 +459,34 @@ function buildDemoSpreads(
       dateRangeLabel: "14/08/26",
       vibeTags: ["Unhurried", "Night steam"],
       note: "The corner windows fogged from the broth inside while the pavement cooled after rain. Hot chili-oil noodles arrived twenty minutes later.",
-      captions: buildPureCaptionsMap(s3Ids, triageById, groundedCaptionIds),
+      captions: buildPureCaptionsMap(
+        s3Ids,
+        photosById,
+        triageById,
+        groundedCaptionIds,
+      ),
+      focalPoints: buildDefaultFocalPoints(s3Ids, photosById),
       pageNumberStart: 5,
     },
     {
       id: "spread-4",
-      template: "duotone_month",
-      density: "editorial",
-      chapterColor: "paper",
-      duotone: "cobalt",
+      template: "giant_month_opener",
+      density: "loud",
+      chapterColor: "navy",
+      duotone: "none",
       photoIds: s4Ids,
       chapterLabel: "Kyoto",
       headline: "Timber & Dusk Lanterns",
       dateRangeLabel: "03–06/05/26",
-      vibeTags: ["Machiya dusk", "Bamboo shade", "Night ridge"],
-      note: "Printed in Prussian cobalt to unify wooden machiya alleys, bamboo shade, ceramic matcha, shrine timber, and alpine night sky.",
-      captions: buildPureCaptionsMap(s4Ids, triageById, groundedCaptionIds),
+      vibeTags: ["Machiya dusk", "Bamboo shade", "Warm tea"],
+      note: "Early morning bamboo paths, vermilion shrine timber, whisked matcha, and wooden machiya streets at dusk.",
+      captions: buildPureCaptionsMap(
+        s4Ids,
+        photosById,
+        triageById,
+        groundedCaptionIds,
+      ),
+      focalPoints: buildDefaultFocalPoints(s4Ids, photosById),
       pageNumberStart: 7,
     },
     {
@@ -331,7 +502,13 @@ function buildDemoSpreads(
       dateRangeLabel: "Jan–Aug 2026",
       vibeTags: ["Nine plates", "Shared tables", "Five cities"],
       note: "Morning espresso, flour-dusted sourdough, steaming broth noodles, market tangerines, slate nigiri, and late-night skewers.",
-      captions: buildPureCaptionsMap(s5Ids, triageById, groundedCaptionIds),
+      captions: buildPureCaptionsMap(
+        s5Ids,
+        photosById,
+        triageById,
+        groundedCaptionIds,
+      ),
+      focalPoints: buildDefaultFocalPoints(s5Ids, photosById),
       pageNumberStart: 9,
     },
     {
@@ -346,7 +523,13 @@ function buildDemoSpreads(
       dateRangeLabel: "Mar–Nov 2026",
       vibeTags: ["Still water", "Morning linen", "Unhurried"],
       note: "Still valley river water reflecting pale sky, paired with linen window light, calm surf, and plaster shelf prints.",
-      captions: buildPureCaptionsMap(s6Ids, triageById, groundedCaptionIds),
+      captions: buildPureCaptionsMap(
+        s6Ids,
+        photosById,
+        triageById,
+        groundedCaptionIds,
+      ),
+      focalPoints: buildDefaultFocalPoints(s6Ids, photosById),
       pageNumberStart: 11,
     },
     {
@@ -362,7 +545,13 @@ function buildDemoSpreads(
       dateRangeLabel: "Jan–Sep 2026",
       vibeTags: ["Rail platforms", "Harbor light", "Night alleys"],
       note: "Sequenced by hour of capture across commuter rail platforms, riverfront blue hour, and rain-lit Tokyo alleys.",
-      captions: buildPureCaptionsMap(s7Ids, triageById, groundedCaptionIds),
+      captions: buildPureCaptionsMap(
+        s7Ids,
+        photosById,
+        triageById,
+        groundedCaptionIds,
+      ),
+      focalPoints: buildDefaultFocalPoints(s7Ids, photosById),
       pageNumberStart: 13,
     },
     {
@@ -372,10 +561,10 @@ function buildDemoSpreads(
           ? "giant_month_opener"
           : density === "quiet"
             ? "quiet_spread"
-            : "duotone_month",
+            : "personal_memory",
       density,
       chapterColor: density === "loud" ? "vermilion" : "paper",
-      duotone: density === "editorial" ? "terracotta" : "none",
+      duotone: "none",
       photoIds: s8Ids,
       chapterLabel:
         density === "loud"
@@ -401,8 +590,14 @@ function buildDemoSpreads(
           ? "Closing the annual on vermilion stock — Penang shophouses, Taipei hillside lanterns, and twilight ocean swell."
           : density === "quiet"
             ? "An unhurried closing spread on warm archival paper, leaving quiet margin after the final frame."
-            : "Warm terracotta plates drawing Penang shophouses and Taipei hillside dusk into one closing cadence.",
-      captions: buildPureCaptionsMap(s8Ids, triageById, groundedCaptionIds),
+            : "Full-bleed closing cadence drawing Penang shophouses, Taipei hillside dusk, and clear autumn ridges together.",
+      captions: buildPureCaptionsMap(
+        s8Ids,
+        photosById,
+        triageById,
+        groundedCaptionIds,
+      ),
+      focalPoints: buildDefaultFocalPoints(s8Ids, photosById),
       pageNumberStart: 15,
     },
   ];
@@ -468,20 +663,6 @@ function buildGroundedDynamicTitles(
     };
   }
 
-  if (template === "duotone_month") {
-    const label = city ?? monthName ?? "Blue Hour";
-    const headline = city
-      ? `${city} Streets`
-      : monthName
-        ? `${monthName} Light`
-        : fallbackPick;
-    return {
-      chapterLabel: label,
-      headline,
-      vibeTags: [city, monthName].filter((v): v is string => Boolean(v)).slice(0, 2),
-    };
-  }
-
   if (template === "wrapped_index") {
     if (wrappedVariant === "transit_timeline") {
       return {
@@ -495,7 +676,7 @@ function buildGroundedDynamicTitles(
       ? `${monthName ?? "Frames"} in ${city}`
       : monthName
         ? `${monthName} Contact Sheet`
-        : "Weekend Frames";
+        : fallbackPick;
     return {
       chapterLabel: label,
       headline,
@@ -521,7 +702,7 @@ function buildDeterministicDynamicSpreads(
   density: DensityPreset,
   editorOutput: PhotoEditorOutput,
 ): SpreadPlan[] {
-  const { keptPhotos, triageById, prepass } = editorOutput;
+  const { keptPhotos, triageById, groundedCaptionIds, prepass } = editorOutput;
   const fullDateRange = computeCollapsedDateRange(keptPhotos);
   const cities = collectUniqueCities(keptPhotos);
   const photosById = new Map(keptPhotos.map((p) => [p.id, p]));
@@ -541,8 +722,14 @@ function buildDeterministicDynamicSpreads(
       subheadline: `${keptPhotos.length} kept plates${cities.length > 0 ? ` · ${cities.slice(0, 4).join(" · ")}` : ""}`,
       dateRangeLabel: fullDateRange,
       vibeTags: [],
-      note: "",
-      captions: {},
+      note: buildGroundedSpreadNote([coverHero], triageById),
+      captions: buildPureCaptionsMap(
+        [coverHero.id],
+        photosById,
+        triageById,
+        groundedCaptionIds,
+      ),
+      focalPoints: buildDefaultFocalPoints([coverHero.id], photosById),
       pageNumberStart: 1,
     },
   ];
@@ -556,7 +743,12 @@ function buildDeterministicDynamicSpreads(
 
   if (keptPhotos.length <= 3) {
     const ids = orderedPool.map((p) => p.id);
-    const titleInfo = buildGroundedDynamicTitles("personal_memory", undefined, orderedPool, 1);
+    const titleInfo = buildGroundedDynamicTitles(
+      "personal_memory",
+      undefined,
+      orderedPool,
+      1,
+    );
     spreads.push({
       id: "spread-2",
       template: "personal_memory",
@@ -568,8 +760,14 @@ function buildDeterministicDynamicSpreads(
       headline: titleInfo.headline,
       dateRangeLabel: computeCollapsedDateRange(orderedPool),
       vibeTags: titleInfo.vibeTags,
-      note: "",
-      captions: {},
+      note: buildGroundedSpreadNote(orderedPool, triageById),
+      captions: buildPureCaptionsMap(
+        ids,
+        photosById,
+        triageById,
+        groundedCaptionIds,
+      ),
+      focalPoints: buildDefaultFocalPoints(ids, photosById),
       pageNumberStart: 3,
     });
     return spreads;
@@ -587,7 +785,7 @@ function buildDeterministicDynamicSpreads(
     Math.floor(orderedPool.length / 2) || 1,
   );
 
-  // Build rhythmic template cycle supporting 2..23 content spreads (up to 24 total spreads).
+  // Color-only template cycle (zero duotone_month).
   const templatePattern: Array<{
     template: SpreadPlan["template"];
     wrappedVariant?: SpreadPlan["wrappedVariant"];
@@ -595,7 +793,6 @@ function buildDeterministicDynamicSpreads(
   }> = [
     { template: "giant_month_opener", preferredSize: 4 },
     { template: "personal_memory", preferredSize: 2 },
-    { template: "duotone_month", preferredSize: 5 },
     { template: "wrapped_index", wrappedVariant: "food_grid", preferredSize: 6 },
     { template: "quiet_spread", preferredSize: 4 },
     {
@@ -605,13 +802,9 @@ function buildDeterministicDynamicSpreads(
     },
   ];
 
-  // Partition orderedPool sequentially across contentSpreadCount chapters while respecting sceneClusterId uniqueness per spread.
   const usedContentIds = new Set<string>();
-  let poolCursor = 0;
-
-  // If >= 6 food photos exist, reserve up to 9 food photos for one Tasties spread.
   const tastiesSlotIndex = hasFoodCatalog
-    ? Math.min(3, contentSpreadCount - 1)
+    ? Math.min(2, contentSpreadCount - 1)
     : -1;
   const reservedFoodIds = hasFoodCatalog
     ? new Set(foodPool.slice(0, 9).map((p) => p.id))
@@ -628,29 +821,25 @@ function buildDeterministicDynamicSpreads(
               ? "giant_month_opener"
               : density === "quiet"
                 ? "quiet_spread"
-                : "duotone_month") as SpreadPlan["template"],
+                : "personal_memory") as SpreadPlan["template"],
             wrappedVariant: undefined,
-            preferredSize: 4,
+            preferredSize: density === "loud" ? 4 : 3,
           }
         : templatePattern[s % templatePattern.length];
 
     if (isTastiesSlot) {
       const foodIds: string[] = [];
-      const clusters = new Set<string>();
+      const chosenFoodPhotos: PhotoAsset[] = [];
       for (const fp of foodPool) {
         if (foodIds.length >= 9) break;
         if (usedContentIds.has(fp.id)) continue;
-        const cid = prepass.signalsById.get(fp.id)?.sceneClusterId;
-        if (cid && clusters.has(cid)) continue;
+        if (conflictsWithSpreadPhotos(fp, chosenFoodPhotos, prepass)) continue;
         usedContentIds.add(fp.id);
-        if (cid) clusters.add(cid);
+        chosenFoodPhotos.push(fp);
         foodIds.push(fp.id);
       }
 
       if (foodIds.length >= 4) {
-        const chosenPhotos = foodIds
-          .map((id) => photosById.get(id))
-          .filter((p): p is PhotoAsset => Boolean(p));
         spreads.push({
           id: `spread-${spreads.length + 1}`,
           template: "wrapped_index",
@@ -660,11 +849,17 @@ function buildDeterministicDynamicSpreads(
           wrappedVariant: "food_grid",
           photoIds: foodIds,
           chapterLabel: "Tasties",
-          headline: `Meals worth keeping · ${inferIssueYear(chosenPhotos)}`,
-          dateRangeLabel: computeCollapsedDateRange(chosenPhotos),
+          headline: `Meals worth keeping · ${inferIssueYear(chosenFoodPhotos)}`,
+          dateRangeLabel: computeCollapsedDateRange(chosenFoodPhotos),
           vibeTags: ["Nine plates", "Shared tables"].slice(0, 2),
-          note: "",
-          captions: {},
+          note: buildGroundedSpreadNote(chosenFoodPhotos, triageById),
+          captions: buildPureCaptionsMap(
+            foodIds,
+            photosById,
+            triageById,
+            groundedCaptionIds,
+          ),
+          focalPoints: buildDefaultFocalPoints(foodIds, photosById),
           pageNumberStart: spreads.length * 2 + 1,
         });
         continue;
@@ -672,11 +867,15 @@ function buildDeterministicDynamicSpreads(
     }
 
     const availableNonReserved = orderedPool.filter(
-      (p) => !usedContentIds.has(p.id) && (s >= tastiesSlotIndex || !reservedFoodIds.has(p.id)),
+      (p) =>
+        !usedContentIds.has(p.id) &&
+        (s >= tastiesSlotIndex || !reservedFoodIds.has(p.id)),
     );
     const availableAny = orderedPool.filter((p) => !usedContentIds.has(p.id));
     const sourcePool =
-      availableNonReserved.length >= remainingSlots ? availableNonReserved : availableAny;
+      availableNonReserved.length >= remainingSlots
+        ? availableNonReserved
+        : availableAny;
     if (sourcePool.length === 0) break;
 
     const minReserve = Math.max(0, (remainingSlots - 1) * 2);
@@ -687,33 +886,27 @@ function buildDeterministicDynamicSpreads(
         : Math.min(spec.preferredSize, maxBudget);
 
     const chosenIds: string[] = [];
-    const spreadClusters = new Set<string>();
+    const chosenPhotos: PhotoAsset[] = [];
     for (let i = 0; i < sourcePool.length && chosenIds.length < desired; i++) {
       const candidate = sourcePool[i];
-      const cid = prepass.signalsById.get(candidate.id)?.sceneClusterId;
-      if (cid && spreadClusters.has(cid)) continue;
+      if (conflictsWithSpreadPhotos(candidate, chosenPhotos, prepass)) continue;
       usedContentIds.add(candidate.id);
-      if (cid) spreadClusters.add(cid);
+      chosenPhotos.push(candidate);
       chosenIds.push(candidate.id);
-      poolCursor += 1;
     }
 
     if (chosenIds.length === 0) {
       const fallback = availableAny[0];
       if (!fallback) break;
       usedContentIds.add(fallback.id);
+      chosenPhotos.push(fallback);
       chosenIds.push(fallback.id);
     }
 
-    const chosenPhotos = chosenIds
-      .map((id) => photosById.get(id))
-      .filter((p): p is PhotoAsset => Boolean(p));
-
-    // Never emit wrapped_index with fewer than 4 frames unless it's the final pool.
     let template = spec.template;
     let wrappedVariant = spec.wrappedVariant;
     if (template === "wrapped_index" && chosenIds.length < 4) {
-      template = "duotone_month";
+      template = "personal_memory";
       wrappedVariant = undefined;
     }
 
@@ -736,13 +929,18 @@ function buildDeterministicDynamicSpreads(
       headline: titleInfo.headline,
       dateRangeLabel: computeCollapsedDateRange(chosenPhotos),
       vibeTags: titleInfo.vibeTags,
-      note: "",
-      captions: {},
+      note: buildGroundedSpreadNote(chosenPhotos, triageById),
+      captions: buildPureCaptionsMap(
+        chosenIds,
+        photosById,
+        triageById,
+        groundedCaptionIds,
+      ),
+      focalPoints: buildDefaultFocalPoints(chosenIds, photosById),
       pageNumberStart: spreads.length * 2 + 1,
     });
   }
 
-  void poolCursor;
   return spreads;
 }
 
@@ -757,16 +955,16 @@ async function tryGeminiStoryDraft(
     return { spreads: null, warning: null };
   }
 
+  const photosById = new Map(keptPhotos.map((p) => [p.id, p]));
   const targetCount = computeTargetSpreadCount(keptPhotos.length);
   const foodCount = keptPhotos.filter((p) =>
     triageById.get(p.id)?.themes.includes("food"),
   ).length;
   const { spanMinutes } = getMinuteSpan(keptPhotos);
 
-  // Cap inventory passed to Story Editor at 140 sharp representative frames if 1,000-photo upload.
   const inventoryPool =
-    keptPhotos.length > 140
-      ? keptPhotos.filter((_, idx) => idx % Math.ceil(keptPhotos.length / 140) === 0)
+    keptPhotos.length > 180
+      ? keptPhotos.filter((_, idx) => idx % Math.ceil(keptPhotos.length / 180) === 0)
       : keptPhotos;
 
   const inventory = inventoryPool.map((p) => ({
@@ -781,16 +979,16 @@ async function tryGeminiStoryDraft(
     visualSummary: triageById.get(p.id)?.visualSummary ?? "",
   }));
 
-  const systemInstruction = `You are Agent 2 (Story Editor) for Yearzine, an independent print photography magazine.
-Plan ${Math.min(targetCount, 14)} spreads (spreads[0] must be template "cover_contents" with 1 cover photoId).
+  const systemInstruction = `You are Agent 2 (Story Editor) for Yearzine, an independent full-color print photography magazine.
+Plan ${Math.min(targetCount, 16)} spreads (spreads[0] must be template "cover_contents" with 1 cover photoId).
 Hard curatorial rules:
 1. NEVER reuse any photoId across content spreads (spreads.slice(1)). Every photoId in spreads.slice(1) must be globally unique.
 2. NEVER place 2 photos from the same sceneClusterId on the same spread.
 3. Only use chapterLabel "Tasties" (wrappedVariant: "food_grid") if >= 6 food photos exist (foodCount=${foodCount}). Otherwise use a grounded month/city/theme title.
 4. Only use "Day Clock" (wrappedVariant: "transit_timeline") if capture times span multiple hours (spanMinutes=${spanMinutes}).
 5. Collapse dateRangeLabel to a single date (e.g. "23/05/26") when all photos on a spread share the same day.
-6. Use warm, factual calendar/time-of-day/location-grounded titles (e.g. "May in Kyoto", "Late Light", "Evening Table"). Ban mechanical jargon ("Cross-Spine", "Monograph", "Contact Index", "Quiet Interval", "Opening Sequence").
-7. Showcase diverse templates across: "cover_contents", "giant_month_opener", "personal_memory", "duotone_month", "wrapped_index", "quiet_spread".`;
+6. Use warm, factual calendar/time-of-day/location-grounded titles (e.g. "May in Kyoto", "Late Light", "Evening Table") and write a concrete 1-2 sentence note on EVERY spread. Ban mechanical jargon ("Cross-Spine", "Monograph", "Contact Index", "Quiet Interval", "Opening Sequence").
+7. Showcase diverse FULL-COLOR templates across: "cover_contents", "giant_month_opener", "personal_memory", "wrapped_index", "quiet_spread". NEVER use "duotone_month".`;
 
   try {
     const res = await callGeminiJson({
@@ -807,30 +1005,33 @@ Hard curatorial rules:
       apiKeyOverride,
     });
 
-    const photosById = new Map(keptPhotos.map((p) => [p.id, p]));
     const usedContentIds = new Set<string>();
     const sanitized: SpreadPlan[] = [];
 
     for (let i = 0; i < res.spreads.length; i++) {
       const draft = res.spreads[i];
       const isCover = i === 0;
-      const spreadClusters = new Set<string>();
+      const spreadPhotos: PhotoAsset[] = [];
       const validIds: string[] = [];
 
       for (const pid of draft.photoIds) {
-        if (!photosById.has(pid)) continue;
+        const photo = photosById.get(pid);
+        if (!photo) continue;
         if (!isCover && usedContentIds.has(pid)) continue;
-        const clusterId = prepass.signalsById.get(pid)?.sceneClusterId;
-        if (!isCover && clusterId && spreadClusters.has(clusterId)) continue;
+        if (!isCover && conflictsWithSpreadPhotos(photo, spreadPhotos, prepass)) {
+          continue;
+        }
         if (!isCover) usedContentIds.add(pid);
-        if (clusterId) spreadClusters.add(clusterId);
+        spreadPhotos.push(photo);
         validIds.push(pid);
       }
 
       if (validIds.length === 0) continue;
-      const spreadPhotos = validIds
-        .map((id) => photosById.get(id))
-        .filter((p): p is PhotoAsset => Boolean(p));
+
+      let template = draft.template;
+      if (template === "duotone_month") {
+        template = "personal_memory";
+      }
 
       let chapterLabel = draft.chapterLabel;
       let wrappedVariant = draft.wrappedVariant;
@@ -844,27 +1045,34 @@ Hard curatorial rules:
         }
       }
 
+      const finalIds = isCover ? [validIds[0]] : validIds;
+      const finalPhotos = finalIds
+        .map((id) => photosById.get(id))
+        .filter((p): p is PhotoAsset => Boolean(p));
+
       sanitized.push({
         id: `spread-${sanitized.length + 1}`,
-        template: isCover ? "cover_contents" : draft.template,
+        template: isCover ? "cover_contents" : template,
         density,
         chapterColor: "paper",
         duotone: "none",
-        ...(draft.template === "wrapped_index"
+        ...(template === "wrapped_index"
           ? { wrappedVariant: wrappedVariant ?? "food_grid" }
           : {}),
-        photoIds: isCover ? [validIds[0]] : validIds,
+        photoIds: finalIds,
         chapterLabel: isCover ? "Contents" : chapterLabel,
         headline: isCover ? "Yearzine" : draft.headline,
         subheadline: draft.subheadline,
-        dateRangeLabel: computeCollapsedDateRange(spreadPhotos),
+        dateRangeLabel: computeCollapsedDateRange(finalPhotos),
         vibeTags: draft.vibeTags.slice(0, 3),
-        note: draft.note,
+        note: draft.note?.trim() || buildGroundedSpreadNote(finalPhotos, triageById),
         captions: buildPureCaptionsMap(
-          isCover ? [validIds[0]] : validIds,
+          finalIds,
+          photosById,
           triageById,
           groundedCaptionIds,
         ),
+        focalPoints: buildDefaultFocalPoints(finalIds, photosById),
         pageNumberStart: sanitized.length * 2 + 1,
       });
     }
@@ -887,7 +1095,100 @@ Hard curatorial rules:
 }
 
 /**
- * Agent 2: Story Editor — builds chronological, non-repeating spreads with pure captions.
+ * Guarantees every photo placed on a spread gets a grounded 6-12 word pixel caption
+ * via Gemini Flash (for any frame not covered by the Photo Editor shortlist).
+ */
+async function backfillSpreadCaptionsWithGemini(
+  session: SessionRecord,
+  spreads: SpreadPlan[],
+  editorOutput: PhotoEditorOutput,
+  apiKeyOverride?: string,
+): Promise<void> {
+  if (!isGeminiConfigured(apiKeyOverride)) return;
+
+  const { triageById, groundedCaptionIds } = editorOutput;
+  const missingIds: string[] = [];
+  const seen = new Set<string>();
+
+  for (const sp of spreads) {
+    for (const pid of sp.photoIds) {
+      if (seen.has(pid) || groundedCaptionIds.has(pid)) continue;
+      seen.add(pid);
+      missingIds.push(pid);
+    }
+  }
+
+  if (missingIds.length === 0) return;
+
+  const BATCH_SIZE = 20;
+  const batches: string[][] = [];
+  for (let i = 0; i < missingIds.length; i += BATCH_SIZE) {
+    batches.push(missingIds.slice(i, i + BATCH_SIZE));
+  }
+
+  const results = await Promise.allSettled(
+    batches.map(async (batch) => {
+      const thumbs = await Promise.all(
+        batch.map((id) => readThumbnailBase64(session.sessionId, id)),
+      );
+      const parts: GeminiInlinePart[] = [];
+      for (let i = 0; i < batch.length; i++) {
+        const b64 = thumbs[i];
+        if (!b64) continue;
+        parts.push({ text: `Photo ${batch[i]}:` });
+        parts.push({
+          inlineData: { mimeType: "image/jpeg", data: b64 },
+        });
+      }
+      if (parts.length === 0) return [];
+
+      const res = await callGeminiJson({
+        tier: "flash",
+        systemInstruction:
+          'Write a concrete 6-12 word visualSummary describing the tangible subject, materials, and light in each photo (natural sentence case, zero timestamps, zero cities, zero "Photo of..." filler). Return { items: [{ photoId, visualSummary }] }.',
+        parts,
+        schema: geminiBackfillCaptionSchema,
+        temperature: 0.25,
+        timeoutMs: 30000,
+        apiKeyOverride,
+      });
+      return res.items;
+    }),
+  );
+
+  const updates = new Map<string, string>();
+  for (const r of results) {
+    if (r.status !== "fulfilled") continue;
+    for (const item of r.value) {
+      const clean = item.visualSummary.trim();
+      if (
+        clean &&
+        !/^(Photo of|Frame \d+|Plate \d+|Camera frame)/i.test(clean)
+      ) {
+        updates.set(item.photoId, clean);
+        groundedCaptionIds.add(item.photoId);
+        const existingItem = triageById.get(item.photoId);
+        if (existingItem) {
+          existingItem.visualSummary = clean;
+        }
+      }
+    }
+  }
+
+  if (updates.size === 0) return;
+  for (const sp of spreads) {
+    for (const pid of sp.photoIds) {
+      const nextCaption = updates.get(pid);
+      if (nextCaption) {
+        sp.captions[pid] = nextCaption;
+      }
+    }
+  }
+}
+
+/**
+ * Agent 2: Story Editor — builds chronological, full-color, non-repeating spreads
+ * with 100% populated captions and grounded spread notes.
  */
 export async function runStoryEditor(
   session: SessionRecord,
@@ -898,13 +1199,14 @@ export async function runStoryEditor(
   const { keptPhotos, triageById } = editorOutput;
   const fullDateRange = computeCollapsedDateRange(keptPhotos);
   const year = inferIssueYear(keptPhotos);
-  const useDemoLayout = session.isDemo && keptPhotos.length >= 24;
+  const useCompactDemoLayout =
+    session.isDemo && keptPhotos.length >= 24 && keptPhotos.length <= 40;
 
   let spreads: SpreadPlan[];
   let usedGemini = false;
   let geminiWarning: string | null = null;
 
-  if (useDemoLayout) {
+  if (useCompactDemoLayout) {
     spreads = buildDemoSpreads(density, editorOutput);
   } else {
     const geminiAttempt =
@@ -925,9 +1227,21 @@ export async function runStoryEditor(
     }
   }
 
+  if (!options.deterministicOnly && !editorOutput.geminiWarning && !geminiWarning) {
+    await backfillSpreadCaptionsWithGemini(
+      session,
+      spreads,
+      editorOutput,
+      options.apiKeyOverride,
+    );
+  }
+
   const heroSelections: HeroSelection[] = spreads.map((sp) => {
     const leadId = sp.photoIds[0] ?? keptPhotos[0].id;
-    const summary = triageById.get(leadId)?.visualSummary ?? "Lead frame";
+    const summary =
+      sp.captions[leadId] ||
+      triageById.get(leadId)?.visualSummary ||
+      "Lead frame";
     return {
       spreadId: sp.id,
       photoId: leadId,

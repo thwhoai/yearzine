@@ -18,6 +18,8 @@ export interface EditorialPipelineOptions {
   trim?: PrintTrim;
   apiKeyOverride?: string;
   deterministicOnly?: boolean;
+  rawArchiveCount?: number;
+  clientPrepassCutCount?: number;
   onEvent?: (event: PipelineStreamEvent) => void;
 }
 
@@ -40,21 +42,32 @@ export async function runEditorialPipeline(
     throw new Error("Cannot generate an issue from an empty photo session.");
   }
 
+  const totalIngested = Math.max(
+    session.photos.length,
+    options.rawArchiveCount ?? 0,
+  );
+  const extraClientCuts = Math.max(
+    0,
+    options.clientPrepassCutCount ?? totalIngested - session.photos.length,
+  );
+
   emit?.({
     type: "stage",
     stage: "curating",
     status: "started",
-    summary: `Curating ${session.photos.length} frames and clustering near-duplicates...`,
+    summary: `Curating ${totalIngested} frames and clustering near-duplicates...`,
   });
   const editorOutput = await runPhotoEditor(session, {
     apiKeyOverride: options.apiKeyOverride,
     deterministicOnly: options.deterministicOnly,
   });
+  const totalKept = editorOutput.keptPhotos.length;
+  const totalCut = editorOutput.cutPhotos.length + extraClientCuts;
   emit?.({
     type: "stage",
     stage: "curating",
     status: "done",
-    summary: `Kept ${editorOutput.keptPhotos.length} of ${session.photos.length} frames (${editorOutput.cutPhotos.length} cut)`,
+    summary: `Kept ${totalKept} of ${totalIngested} frames (${totalCut} cut)`,
   });
 
   emit?.({
@@ -109,9 +122,9 @@ export async function runEditorialPipeline(
     editorOutput.usedGemini || storyDraft.usedGemini || artOutput.usedGemini;
 
   const decisionsBase: Omit<EditorialDecisions, "critic"> = {
-    totalIngested: session.photos.length,
-    totalKept: editorOutput.keptPhotos.length,
-    totalCut: editorOutput.cutPhotos.length,
+    totalIngested,
+    totalKept,
+    totalCut,
     triageItems: editorOutput.triageItems,
     heroSelections: storyDraft.heroSelections,
     pipelineMode: anyGemini ? "gemini" : "deterministic_fallback",

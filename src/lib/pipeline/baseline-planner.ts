@@ -44,16 +44,28 @@ export async function buildBaselineIssueBundle(
     { deterministicOnly: true },
   );
 
+  const issuePlan = {
+    ...artOutput.issuePlan,
+    spreads: artOutput.issuePlan.spreads.map((sp) => ({
+      ...sp,
+      template:
+        sp.template === "duotone_month"
+          ? ("personal_memory" as const)
+          : sp.template,
+      duotone: "none" as const,
+    })),
+  };
+
   const targetSpreadId =
-    artOutput.issuePlan.spreads.find((s) => s.template === "personal_memory")
+    issuePlan.spreads.find((s) => s.template === "personal_memory")
       ?.id ??
-    artOutput.issuePlan.spreads[1]?.id ??
-    artOutput.issuePlan.spreads[0].id;
+    issuePlan.spreads[1]?.id ??
+    issuePlan.spreads[0].id;
 
   const bundle: IssueBundle = issueBundleSchema.parse({
     sessionId: session.sessionId,
     photos: session.photos,
-    issuePlan: artOutput.issuePlan,
+    issuePlan,
     decisions: {
       totalIngested: session.photos.length,
       totalKept: editorOutput.keptPhotos.length,

@@ -17,27 +17,27 @@ export function DuotoneDefs() {
       style={{ position: "absolute", width: 0, height: 0, overflow: "hidden" }}
     >
       <defs>
-        {/* Subtle 50% Kodak Portra 400 grade for iPhone frames */}
+        {/* Rich ~80% Kodak Portra 400 analog color grade */}
         <filter id="yz-film-portra50" colorInterpolationFilters="sRGB">
           <feColorMatrix
             type="matrix"
-            values="0.96 0.04 0.00 0 0
-                    0.02 0.95 0.03 0 0
-                    0.02 0.04 0.94 0 0
-                    0    0    0    1 0"
+            values="0.96  0.06 -0.02 0 0
+                    0.03  0.94  0.03 0 0
+                   -0.01  0.05  0.92 0 0
+                    0     0     0    1 0"
           />
           <feComponentTransfer>
             <feFuncR
               type="table"
-              tableValues="0.024 0.258 0.515 0.768 0.988"
+              tableValues="0.034 0.244 0.528 0.790 0.986"
             />
             <feFuncG
               type="table"
-              tableValues="0.018 0.250 0.505 0.758 0.980"
+              tableValues="0.024 0.236 0.508 0.772 0.974"
             />
             <feFuncB
               type="table"
-              tableValues="0.026 0.246 0.486 0.728 0.946"
+              tableValues="0.022 0.220 0.464 0.708 0.920"
             />
           </feComponentTransfer>
         </filter>

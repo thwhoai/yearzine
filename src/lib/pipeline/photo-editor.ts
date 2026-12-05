@@ -60,8 +60,8 @@ const geminiBatchSchema = z.object({
 });
 
 const GEMINI_BATCH_SIZE = 20;
-const GEMINI_BATCH_CONCURRENCY = 5;
-const GEMINI_SHORTLIST_CAP = 140;
+const GEMINI_BATCH_CONCURRENCY = 6;
+const GEMINI_SHORTLIST_CAP = 220;
 
 export async function loadDemoManifest(isDemo: boolean): Promise<DemoManifest> {
   if (!isDemo) return {};

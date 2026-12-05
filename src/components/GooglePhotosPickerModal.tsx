@@ -54,7 +54,8 @@ type ModalPhase =
   | "authorizing"
   | "creating_session"
   | "picking"
-  | "importing";
+  | "importing"
+  | "batch_done";
 
 type ImportStreamEvent =
   | {
@@ -81,6 +82,7 @@ type ImportStreamEvent =
 
 export interface GooglePhotosPickerModalProps {
   open: boolean;
+  sessionId?: string | null;
   onClose: () => void;
   onImported: (sessionId: string, photos: PhotoAsset[]) => void;
 }
@@ -145,6 +147,7 @@ function loadGoogleIdentityScript(): Promise<void> {
 
 export function GooglePhotosPickerModal({
   open,
+  sessionId,
   onClose,
   onImported,
 }: GooglePhotosPickerModalProps) {
@@ -159,6 +162,7 @@ export function GooglePhotosPickerModal({
   if (!open) return null;
   return (
     <GooglePhotosPickerModalInner
+      initialSessionId={sessionId ?? null}
       onClose={onClose}
       onImported={onImported}
     />
@@ -166,9 +170,11 @@ export function GooglePhotosPickerModal({
 }
 
 function GooglePhotosPickerModalInner({
+  initialSessionId,
   onClose,
   onImported,
 }: {
+  initialSessionId: string | null;
   onClose: () => void;
   onImported: (sessionId: string, photos: PhotoAsset[]) => void;
 }) {
@@ -187,6 +193,7 @@ function GooglePhotosPickerModalInner({
   const [needsReconnect, setNeedsReconnect] = useState(false);
   const [spentSessionError, setSpentSessionError] = useState(false);
   const [hasAccessToken, setHasAccessToken] = useState(false);
+  const [addAnotherBatch, setAddAnotherBatch] = useState(false);
   const [importProgress, setImportProgress] = useState<{
     phase: "downloading" | "ingesting";
     current: number;
@@ -194,6 +201,8 @@ function GooglePhotosPickerModalInner({
   } | null>(null);
 
   const accessTokenRef = useRef<string | null>(null);
+  const activeSessionIdRef = useRef<string | null>(initialSessionId);
+  const addAnotherBatchRef = useRef<boolean>(false);
   const pollIntervalRef = useRef<number | null>(null);
   const pollStartedAtRef = useRef<number>(0);
   const popupRef = useRef<Window | null>(null);
@@ -317,7 +326,12 @@ function GooglePhotosPickerModalInner({
             Accept: "application/x-ndjson",
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({ pickerId: sessionPickerId }),
+          body: JSON.stringify({
+            pickerId: sessionPickerId,
+            ...(activeSessionIdRef.current
+              ? { sessionId: activeSessionIdRef.current }
+              : {}),
+          }),
           signal: abortController.signal,
         });
         resetWatchdog();
@@ -352,7 +366,19 @@ function GooglePhotosPickerModalInner({
           }
 
           if (!isMountedRef.current || abortController.signal.aborted) return;
+          activeSessionIdRef.current = data.sessionId;
+          isImportingRef.current = false;
+          setImportProgress(null);
           onImported(data.sessionId, data.photos);
+          if (addAnotherBatchRef.current) {
+            setPickerId(null);
+            setPickerUri(null);
+            setPhase("batch_done");
+            setStatusMessage(
+              `Batch imported (${data.photos.length.toLocaleString()} total photos in archive). Click Continue adding to pick up to 2,000 more photos.`,
+            );
+            return;
+          }
           onClose();
           return;
         }
@@ -410,7 +436,19 @@ function GooglePhotosPickerModalInner({
 
           if (event.type === "complete") {
             completed = true;
+            activeSessionIdRef.current = event.sessionId;
+            isImportingRef.current = false;
+            setImportProgress(null);
             onImported(event.sessionId, event.photos);
+            if (addAnotherBatchRef.current) {
+              setPickerId(null);
+              setPickerUri(null);
+              setPhase("batch_done");
+              setStatusMessage(
+                `Batch imported (${event.photos.length.toLocaleString()} total photos in archive). Click Continue adding to pick up to 2,000 more photos.`,
+              );
+              return;
+            }
             onClose();
           }
         };
@@ -625,8 +663,8 @@ function GooglePhotosPickerModalInner({
         setPickerPopupBlocked(blocked);
         setStatusMessage(
           blocked
-            ? "Your browser blocked the automatic Google Photos window. Click Open Google Photos Picker below to choose up to 1,000 photos."
-            : "Choose up to 1,000 photos in the Google Photos window, then click Done there.",
+            ? "Your browser blocked the automatic Google Photos window. Click Open Google Photos Picker below to choose up to 2,000 photos."
+            : "Choose up to 2,000 photos in the Google Photos window, then click Done there.",
         );
 
         if (data.mediaItemsSet) {
@@ -757,7 +795,7 @@ function GooglePhotosPickerModalInner({
       popupClosedNotifiedRef.current = false;
       setPickerPopupBlocked(false);
       setStatusMessage(
-        "Choose up to 1,000 photos in the Google Photos window, then click Done there.",
+        "Choose up to 2,000 photos in the Google Photos window, then click Done there.",
       );
     }
   };
@@ -884,8 +922,7 @@ function GooglePhotosPickerModalInner({
                 color: "#575248",
               }}
             >
-              Select up to 1,000 photos directly from your library using the
-              Google Photos Picker.
+              Select up to 2,000 photos per batch (stack batches up to 12,000).
             </p>
           </div>
           <button
@@ -938,21 +975,48 @@ function GooglePhotosPickerModalInner({
               on the server.
             </div>
           ) : (
-            phase === "setup" && (
-              <div
-                style={{
-                  padding: "12px",
-                  backgroundColor: "#F6F3EC",
-                  border: "1px solid #D8D0C1",
-                  fontSize: "13px",
-                  lineHeight: 1.5,
-                  color: "#575248",
-                }}
-              >
-                Choose a Google account to approve read-only selection for this
-                issue.
-              </div>
-            )
+            <div style={{ display: "grid", gap: "10px" }}>
+              {phase === "setup" && (
+                <div
+                  style={{
+                    padding: "12px",
+                    backgroundColor: "#F6F3EC",
+                    border: "1px solid #D8D0C1",
+                    fontSize: "13px",
+                    lineHeight: 1.5,
+                    color: "#575248",
+                  }}
+                >
+                  {initialSessionId
+                    ? "Adding another batch to your current Yearzine archive. Choose a Google account to select up to 2,000 more photos."
+                    : "Choose a Google account to approve read-only selection for this issue."}
+                </div>
+              )}
+              {(phase === "setup" || phase === "picking" || phase === "batch_done") && (
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    fontSize: "13px",
+                    color: "#161513",
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={addAnotherBatch}
+                    onChange={(event) => {
+                      const next = event.target.checked;
+                      addAnotherBatchRef.current = next;
+                      setAddAnotherBatch(next);
+                    }}
+                    style={{ width: "15px", height: "15px", accentColor: "#161513" }}
+                  />
+                  <span>Import &amp; add another batch (up to 2,000/pick)</span>
+                </label>
+              )}
+            </div>
           )}
 
           {statusMessage && (
@@ -1103,10 +1167,19 @@ function GooglePhotosPickerModalInner({
             className="yz-btn"
             style={{ fontSize: "13px" }}
           >
-            Cancel
+            {phase === "batch_done" ? "Done" : "Cancel"}
           </button>
 
-          {phase === "picking" && pickerId ? (
+          {phase === "batch_done" ? (
+            <button
+              type="button"
+              onClick={handlePickDifferentPhotos}
+              className="yz-btn yz-btn-primary"
+              style={{ fontSize: "13px" }}
+            >
+              Continue adding
+            </button>
+          ) : phase === "picking" && pickerId ? (
             <>
               <button
                 type="button"

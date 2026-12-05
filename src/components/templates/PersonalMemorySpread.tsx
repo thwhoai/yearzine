@@ -93,6 +93,12 @@ export function PersonalMemorySpread({
   const leftFolio = formatPageNumber(startPage);
   const rightFolio = formatPageNumber(startPage + 1);
   const exifStamp = buildExifLine(heroPhoto);
+  const heroFocalPosition = heroPhoto
+    ? spread.focalPoints?.[heroPhoto.id] ??
+      (heroPhoto.aspectRatio && heroPhoto.aspectRatio < 0.9
+        ? "50% 28%"
+        : "50% 50%")
+    : "50% 50%";
 
   return (
     <>
@@ -125,7 +131,7 @@ export function PersonalMemorySpread({
               maxWidth: "none",
               height: "100%",
               objectFit: "cover",
-              objectPosition: "center center",
+              objectPosition: heroFocalPosition,
               display: "block",
             }}
           />
@@ -212,7 +218,7 @@ export function PersonalMemorySpread({
                 maxWidth: "none",
                 height: "100%",
                 objectFit: "cover",
-                objectPosition: "center center",
+                objectPosition: heroFocalPosition,
                 display: "block",
               }}
             />
@@ -386,6 +392,12 @@ export function PersonalMemorySpread({
                             width: "100%",
                             height: "100%",
                             objectFit: "cover",
+                            objectPosition:
+                              spread.focalPoints?.[insetPhoto.id] ??
+                              (insetPhoto.aspectRatio &&
+                              insetPhoto.aspectRatio < 0.9
+                                ? "50% 28%"
+                                : "50% 50%"),
                             display: "block",
                           }}
                         />

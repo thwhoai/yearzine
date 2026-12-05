@@ -344,5 +344,628 @@
     "summary": "Wooden crates of seasonal vegetables and produce at morning stall",
     "role": "supporting",
     "cutReason": null
+  },
+  "37.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "architecture",
+      "trips"
+    ],
+    "summary": "Glass conservatory domes glowing over Marina Bay waterfront at dusk",
+    "role": "hero",
+    "cutReason": null
+  },
+  "38.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "food",
+      "quiet_moments"
+    ],
+    "summary": "Flaky golden croissants cooling on wire bakery rack in morning sun",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "39.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "food",
+      "people"
+    ],
+    "summary": "Midday hawker centre stalls and bustling lunch tables under high ceiling",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "40.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "quiet_moments"
+    ],
+    "summary": "Neighborhood Kucinta cat resting along tiled shophouse step",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "41.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "quiet_moments"
+    ],
+    "summary": "Tall mobile screen capture of booking confirmation document",
+    "role": "cut",
+    "cutReason": "receipt_or_document"
+  },
+  "42.jpg": {
+    "city": "Penang",
+    "themes": [
+      "architecture",
+      "trips"
+    ],
+    "summary": "Pastel George Town corner shophouses under crisp morning sky",
+    "role": "hero",
+    "cutReason": null
+  },
+  "43.jpg": {
+    "city": "Penang",
+    "themes": [
+      "people",
+      "trips"
+    ],
+    "summary": "Strolling along Armenian Street past painted heritage walls",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "44.jpg": {
+    "city": "Penang",
+    "themes": [
+      "architecture",
+      "trips"
+    ],
+    "summary": "Indigo-blue courtyard facade of Cheong Fatt Tze mansion",
+    "role": "hero",
+    "cutReason": null
+  },
+  "45.jpg": {
+    "city": "Penang",
+    "themes": [
+      "architecture",
+      "quiet_moments"
+    ],
+    "summary": "Narrow vertical lane with weathered plaster and shuttered balconies",
+    "role": "cover_candidate",
+    "cutReason": null
+  },
+  "46.jpg": {
+    "city": "Penang",
+    "themes": [
+      "food"
+    ],
+    "summary": "Bamboo steamer basket filled with delicate pleated dumplings",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "47.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "quiet_moments"
+    ],
+    "summary": "Soft morning light falling across quiet wooden living room",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "48.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "people",
+      "architecture"
+    ],
+    "summary": "Bronze figures leaping beside Singapore River bridge at late afternoon",
+    "role": "cover_candidate",
+    "cutReason": null
+  },
+  "49.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "transit",
+      "quiet_moments"
+    ],
+    "summary": "Iconic 'No durians' sign mounted inside Singapore MRT station",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "50.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "transit"
+    ],
+    "summary": "Near-duplicate burst shot of the MRT station signage 4 seconds later",
+    "role": "cut",
+    "cutReason": "burst_duplicate"
+  },
+  "51.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "food"
+    ],
+    "summary": "Bright citrus peel texture and morning market fruit crate",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "52.jpg": {
+    "city": "Tokyo",
+    "themes": [
+      "architecture",
+      "trips"
+    ],
+    "summary": "Tokyo skyline rising into violet evening twilight",
+    "role": "cover_candidate",
+    "cutReason": null
+  },
+  "53.jpg": {
+    "city": "Tokyo",
+    "themes": [
+      "food"
+    ],
+    "summary": "Rich tonkotsu ramen bowl with chashu and soft-boiled egg at counter",
+    "role": "hero",
+    "cutReason": null
+  },
+  "54.jpg": {
+    "city": "Tokyo",
+    "themes": [
+      "transit",
+      "trips"
+    ],
+    "summary": "Shinjuku neon street signs glowing above evening pedestrians",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "55.jpg": {
+    "city": "Tokyo",
+    "themes": [
+      "transit",
+      "architecture"
+    ],
+    "summary": "Red brick facade and commuters outside Tokyo Station",
+    "role": "hero",
+    "cutReason": null
+  },
+  "56.jpg": {
+    "city": "Tokyo",
+    "themes": [
+      "people",
+      "transit"
+    ],
+    "summary": "Vertical street candid along sunlit Tokyo avenue",
+    "role": "cover_candidate",
+    "cutReason": null
+  },
+  "57.jpg": {
+    "city": "Tokyo",
+    "themes": [
+      "food"
+    ],
+    "summary": "Assorted nigiri and hand-rolled sushi arranged on dark ceramic tray",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "58.jpg": {
+    "city": "Tokyo",
+    "themes": [
+      "food"
+    ],
+    "summary": "Tall mobile screen capture of itemized dinner check",
+    "role": "cut",
+    "cutReason": "receipt_or_document"
+  },
+  "59.jpg": {
+    "city": "Kyoto",
+    "themes": [
+      "architecture",
+      "trips"
+    ],
+    "summary": "Traditional five-story pagoda silhouetted above quiet tiled rooftops",
+    "role": "hero",
+    "cutReason": null
+  },
+  "60.jpg": {
+    "city": "Kyoto",
+    "themes": [
+      "architecture",
+      "quiet_moments"
+    ],
+    "summary": "Timber-framed Kyoto old town lane in soft overcast morning light",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "61.jpg": {
+    "city": "Kyoto",
+    "themes": [
+      "trips",
+      "architecture"
+    ],
+    "summary": "Gion alley glowing with paper lanterns before dinner service",
+    "role": "hero",
+    "cutReason": null
+  },
+  "62.jpg": {
+    "city": "Kyoto",
+    "themes": [
+      "quiet_moments",
+      "architecture"
+    ],
+    "summary": "Vertical frame of sunlit Kyoto backstreet and bicycle",
+    "role": "cover_candidate",
+    "cutReason": null
+  },
+  "63.jpg": {
+    "city": "Kyoto",
+    "themes": [
+      "food",
+      "quiet_moments"
+    ],
+    "summary": "Chilled glass of amber iced tea resting on sunlit wooden cafe table",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "64.jpg": {
+    "city": "Kyoto",
+    "themes": [
+      "people",
+      "trips"
+    ],
+    "summary": "Pedestrian walking past dark cedar facade in historic Kyoto",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "65.jpg": {
+    "city": "Taipei",
+    "themes": [
+      "architecture",
+      "trips"
+    ],
+    "summary": "Taipei 101 spire illuminated against deep blue twilight sky",
+    "role": "hero",
+    "cutReason": null
+  },
+  "66.jpg": {
+    "city": "Taipei",
+    "themes": [
+      "food",
+      "trips"
+    ],
+    "summary": "Glowing food stall signs and crowded evening aisle at Tonghua Night Market",
+    "role": "hero",
+    "cutReason": null
+  },
+  "67.jpg": {
+    "city": "Taipei",
+    "themes": [
+      "food",
+      "trips"
+    ],
+    "summary": "Near-duplicate burst frame at Tonghua Night Market 2 seconds later",
+    "role": "cut",
+    "cutReason": "burst_duplicate"
+  },
+  "68.jpg": {
+    "city": "Taipei",
+    "themes": [
+      "food",
+      "quiet_moments"
+    ],
+    "summary": "Roaster jars and vintage glass counter at Fong Da Coffee in Ximending",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "69.jpg": {
+    "city": "Taipei",
+    "themes": [
+      "transit",
+      "architecture"
+    ],
+    "summary": "Vertical Taipei street scene with scooters and layered shopfronts",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "70.jpg": {
+    "city": "Taipei",
+    "themes": [
+      "food"
+    ],
+    "summary": "Steaming bamboo basket of soup dumplings lifted by chopsticks",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "71.jpg": {
+    "city": "Penang",
+    "themes": [
+      "nature"
+    ],
+    "summary": "Overhead view of turquoise ocean waves breaking in white foam",
+    "role": "hero",
+    "cutReason": null
+  },
+  "72.jpg": {
+    "city": "Penang",
+    "themes": [
+      "people",
+      "trips"
+    ],
+    "summary": "Candid vertical street portrait in warm late-afternoon Penang light",
+    "role": "cover_candidate",
+    "cutReason": null
+  },
+  "73.jpg": {
+    "city": "Penang",
+    "themes": [
+      "nature",
+      "quiet_moments"
+    ],
+    "summary": "Amber sunset reflection stretching across wet coastal tide line",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "74.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "transit"
+    ],
+    "summary": "Motion-blurred street lights captured while stepping off bus",
+    "role": "cut",
+    "cutReason": "motion_blur"
+  },
+  "75.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "people"
+    ],
+    "summary": "Friends laughing side by side outdoors in warm golden sunlight",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "76.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "food",
+      "people"
+    ],
+    "summary": "Warm tungsten bulbs glowing inside lively neighborhood bistro bar",
+    "role": "hero",
+    "cutReason": null
+  },
+  "77.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "food"
+    ],
+    "summary": "Shared charred platter on wooden dinner table with side dishes",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "78.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "architecture",
+      "trips"
+    ],
+    "summary": "Singapore financial district towers mirrored in calm harbor water",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "79.jpg": {
+    "city": "Tokyo",
+    "themes": [
+      "people",
+      "trips"
+    ],
+    "summary": "Friend smiling with camera raised during afternoon walk",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "80.jpg": {
+    "city": "Tokyo",
+    "themes": [
+      "food"
+    ],
+    "summary": "Spicy miso ramen bowl topped with scallions and nori in warm cafe light",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "81.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "food",
+      "people"
+    ],
+    "summary": "Steamed dim sum baskets arranged across bustling lunch table",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "82.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "food"
+    ],
+    "summary": "Tall mobile screen capture of lunch bill receipt",
+    "role": "cut",
+    "cutReason": "receipt_or_document"
+  },
+  "83.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "transit",
+      "architecture"
+    ],
+    "summary": "Elevated Singapore MRT tracks and curved station canopy at morning rush",
+    "role": "hero",
+    "cutReason": null
+  },
+  "84.jpg": {
+    "city": "Tokyo",
+    "themes": [
+      "transit",
+      "architecture"
+    ],
+    "summary": "Marunouchi station dome and morning commuters passing below",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "85.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "food",
+      "quiet_moments"
+    ],
+    "summary": "Two ceramic mugs of steamed milk and espresso on afternoon table",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "86.jpg": {
+    "city": "Tokyo",
+    "themes": [
+      "transit",
+      "people"
+    ],
+    "summary": "Vertical dusk view of neighborhood Tokyo crossing and power lines",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "87.jpg": {
+    "city": "Kyoto",
+    "themes": [
+      "nature",
+      "trips"
+    ],
+    "summary": "Golden morning sunbeams breaking across misty wooded hills",
+    "role": "hero",
+    "cutReason": null
+  },
+  "88.jpg": {
+    "city": "Kyoto",
+    "themes": [
+      "architecture",
+      "trips"
+    ],
+    "summary": "Kiyomizu-dera wooden terrace overlooking Kyoto hills at golden hour",
+    "role": "hero",
+    "cutReason": null
+  },
+  "89.jpg": {
+    "city": "Kyoto",
+    "themes": [
+      "architecture",
+      "nature"
+    ],
+    "summary": "Sun-dappled red torii gate path winding into wooded hillside",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "90.jpg": {
+    "city": "Kyoto",
+    "themes": [
+      "architecture",
+      "nature"
+    ],
+    "summary": "Near-duplicate burst frame along the torii path 5 seconds later",
+    "role": "cut",
+    "cutReason": "burst_duplicate"
+  },
+  "91.jpg": {
+    "city": "Kyoto",
+    "themes": [
+      "quiet_moments",
+      "architecture"
+    ],
+    "summary": "Vertical study of stone pavement and timber latticed Kyoto windows",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "92.jpg": {
+    "city": "Penang",
+    "themes": [
+      "architecture",
+      "trips"
+    ],
+    "summary": "Weathered pastel plaster facade and arched windows in George Town",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "93.jpg": {
+    "city": "Taipei",
+    "themes": [
+      "architecture",
+      "trips"
+    ],
+    "summary": "Wide Taipei city skyline glowing beneath amber dusk clouds",
+    "role": "hero",
+    "cutReason": null
+  },
+  "94.jpg": {
+    "city": "Taipei",
+    "themes": [
+      "transit",
+      "quiet_moments"
+    ],
+    "summary": "Quiet Taipei avenue in cool predawn blue before morning traffic",
+    "role": "cover_candidate",
+    "cutReason": null
+  },
+  "95.jpg": {
+    "city": "Taipei",
+    "themes": [
+      "nature",
+      "trips"
+    ],
+    "summary": "Rugged mountain ridge rising above drifting valley mist",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "96.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "quiet_moments",
+      "people"
+    ],
+    "summary": "Open paperback book resting on sunlit wooden cafe table",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "97.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "architecture"
+    ],
+    "summary": "Severely underexposed late-night riverside pocket shot",
+    "role": "cut",
+    "cutReason": "underexposed"
+  },
+  "98.jpg": {
+    "city": "Tokyo",
+    "themes": [
+      "trips",
+      "transit"
+    ],
+    "summary": "Winter avenue trees draped in warm gold December illuminations in Omotesando",
+    "role": "hero",
+    "cutReason": null
+  },
+  "99.jpg": {
+    "city": "Tokyo",
+    "themes": [
+      "nature",
+      "quiet_moments"
+    ],
+    "summary": "Vertical winter reflection of glowing canal-side trees along Meguro River",
+    "role": "cover_candidate",
+    "cutReason": null
+  },
+  "100.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "people",
+      "food"
+    ],
+    "summary": "Year-end dinner gathering with friends sharing late-night plates",
+    "role": "hero",
+    "cutReason": null
   }
 }
