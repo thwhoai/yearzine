@@ -59,8 +59,8 @@ const geminiBatchSchema = z.object({
   items: z.array(photoTriageItemSchema),
 });
 
-const GEMINI_BATCH_SIZE = 20;
-const GEMINI_BATCH_CONCURRENCY = 6;
+const GEMINI_BATCH_SIZE = 8;
+const GEMINI_BATCH_CONCURRENCY = 8;
 const GEMINI_SHORTLIST_CAP = 220;
 
 export async function loadDemoManifest(isDemo: boolean): Promise<DemoManifest> {
@@ -312,13 +312,16 @@ async function runGeminiPhotoBatch(
     });
     if (b64) {
       parts.push({
-        text: `Photo ${photo.id} (cluster: ${sig?.sceneClusterId ?? "none"}):`,
+        text: `BEGIN PHOTO id=${photo.id} (cluster: ${sig?.sceneClusterId ?? "none"})`,
       });
       parts.push({
         inlineData: {
           mimeType: "image/jpeg",
           data: b64,
         },
+      });
+      parts.push({
+        text: `END PHOTO id=${photo.id}`,
       });
     }
   }
@@ -333,14 +336,15 @@ Inspect every photo carefully and return JSON matching { "items": PhotoTriageIte
 Hard editorial rules:
 1. Hard-cut ALL screenshots (iPhone/Android UI, chat screens, maps, social feeds, video player overlays with timestamps like 05:50), text slides, printed menus, receipts, documents, and severely blurry or dark frames.
 2. Keep AT MOST 1 strongest, best-framed shot per sceneClusterId (and also cut any visually near-identical angles of the same subject/exhibit/dish even across clusters).
-3. Write visualSummary as a concrete 6-12 word description naming tangible materials, light, and subject visible in the pixels (e.g. "Glazed stoneware bowl in warm window light on dark oak").
+3. Match every visualSummary ONLY to the image strictly between BEGIN PHOTO id=... and END PHOTO id=... — never mix descriptions across IDs.
+4. Write visualSummary as a concrete 6-12 word description naming tangible materials, light, and subject visible in the pixels (e.g. "Glazed stoneware bowl in warm window light on dark oak").
    - BAN vague filler like "Photo of...", "Frame 01", "Plate 01", or "Camera frame".
    - NEVER include timestamps, dates, cities, or invented names/events.
    - Write in natural sentence case (NEVER ALL-CAPS).
-4. For cut items: keep=false, role="cut", and provide a concise sentence-case cutReason (e.g. "Tall mobile screenshot", "Near-duplicate museum angle", "Video player UI screenshot", "Printed receipt / document", "Motion-blurred pocket frame", "Underexposed dark frame").
-5. Valid themes: "food", "transit", "people", "trips", "quiet_moments", "architecture", "nature".
-6. Valid roles: "cover_candidate", "hero", "supporting", "cut".
-7. Return ALL required fields on every item: photoId, keep, cutReason (string or null), role, themes (1-3 valid strings), visualSummary (6-12 words), heroScore (number on 0-10 scale, e.g. 8.8 for heroes, 2.0 for cuts).`;
+5. For cut items: keep=false, role="cut", and provide a concise sentence-case cutReason (e.g. "Tall mobile screenshot", "Near-duplicate museum angle", "Video player UI screenshot", "Printed receipt / document", "Motion-blurred pocket frame", "Underexposed dark frame").
+6. Valid themes: "food", "transit", "people", "trips", "quiet_moments", "architecture", "nature".
+7. Valid roles: "cover_candidate", "hero", "supporting", "cut".
+8. Return ALL required fields on every item: photoId, keep, cutReason (string or null), role, themes (1-3 valid strings), visualSummary (6-12 words), heroScore (number on 0-10 scale, e.g. 8.8 for heroes, 2.0 for cuts).`;
 
   const res = await callGeminiJson({
     tier: "flash",

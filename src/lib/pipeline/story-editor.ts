@@ -617,6 +617,25 @@ function getTimeOfDayTitle(photos: PhotoAsset[]): string {
   return "Evening Table";
 }
 
+function dedupeVibeTags(
+  vibeTags: string[],
+  dateRangeLabel: string | undefined,
+): string[] {
+  const normDate = (dateRangeLabel ?? "").trim().toLowerCase();
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of vibeTags) {
+    const trimmed = raw.trim();
+    const norm = trimmed.toLowerCase();
+    if (!trimmed || (normDate && norm === normDate) || seen.has(norm)) {
+      continue;
+    }
+    seen.add(norm);
+    out.push(trimmed);
+  }
+  return out.slice(0, 3);
+}
+
 function buildGroundedDynamicTitles(
   template: SpreadPlan["template"],
   wrappedVariant: SpreadPlan["wrappedVariant"] | undefined,
@@ -1050,6 +1069,7 @@ Hard curatorial rules:
         .map((id) => photosById.get(id))
         .filter((p): p is PhotoAsset => Boolean(p));
 
+      const dateRangeLabel = computeCollapsedDateRange(finalPhotos);
       sanitized.push({
         id: `spread-${sanitized.length + 1}`,
         template: isCover ? "cover_contents" : template,
@@ -1063,8 +1083,8 @@ Hard curatorial rules:
         chapterLabel: isCover ? "Contents" : chapterLabel,
         headline: isCover ? "Yearzine" : draft.headline,
         subheadline: draft.subheadline,
-        dateRangeLabel: computeCollapsedDateRange(finalPhotos),
-        vibeTags: draft.vibeTags.slice(0, 3),
+        dateRangeLabel,
+        vibeTags: dedupeVibeTags(draft.vibeTags, dateRangeLabel),
         note: draft.note?.trim() || buildGroundedSpreadNote(finalPhotos, triageById),
         captions: buildPureCaptionsMap(
           finalIds,
@@ -1120,46 +1140,58 @@ async function backfillSpreadCaptionsWithGemini(
 
   if (missingIds.length === 0) return;
 
-  const BATCH_SIZE = 20;
+  const BATCH_SIZE = 8;
+  const BACKFILL_CONCURRENCY = 8;
   const batches: string[][] = [];
   for (let i = 0; i < missingIds.length; i += BATCH_SIZE) {
     batches.push(missingIds.slice(i, i + BATCH_SIZE));
   }
 
-  const results = await Promise.allSettled(
-    batches.map(async (batch) => {
-      const thumbs = await Promise.all(
-        batch.map((id) => readThumbnailBase64(session.sessionId, id)),
-      );
-      const parts: GeminiInlinePart[] = [];
-      for (let i = 0; i < batch.length; i++) {
-        const b64 = thumbs[i];
-        if (!b64) continue;
-        parts.push({ text: `Photo ${batch[i]}:` });
-        parts.push({
-          inlineData: { mimeType: "image/jpeg", data: b64 },
-        });
-      }
-      if (parts.length === 0) return [];
+  const results: Array<{ photoId: string; visualSummary: string }[]> = [];
+  let cursor = 0;
+  const workers = Math.min(BACKFILL_CONCURRENCY, Math.max(1, batches.length));
 
-      const res = await callGeminiJson({
-        tier: "flash",
-        systemInstruction:
-          'Write a concrete 6-12 word visualSummary describing the tangible subject, materials, and light in each photo (natural sentence case, zero timestamps, zero cities, zero "Photo of..." filler). Return { items: [{ photoId, visualSummary }] }.',
-        parts,
-        schema: geminiBackfillCaptionSchema,
-        temperature: 0.25,
-        timeoutMs: 30000,
-        apiKeyOverride,
-      });
-      return res.items;
+  await Promise.all(
+    Array.from({ length: workers }, async () => {
+      while (cursor < batches.length) {
+        const batch = batches[cursor++];
+        try {
+          const thumbs = await Promise.all(
+            batch.map((id) => readThumbnailBase64(session.sessionId, id)),
+          );
+          const parts: GeminiInlinePart[] = [];
+          for (let i = 0; i < batch.length; i++) {
+            const b64 = thumbs[i];
+            if (!b64) continue;
+            parts.push({ text: `BEGIN PHOTO id=${batch[i]}` });
+            parts.push({
+              inlineData: { mimeType: "image/jpeg", data: b64 },
+            });
+            parts.push({ text: `END PHOTO id=${batch[i]}` });
+          }
+          if (parts.length === 0) continue;
+
+          const res = await callGeminiJson({
+            tier: "flash",
+            systemInstruction:
+              'Match every visualSummary ONLY to the image strictly between BEGIN PHOTO id=... and END PHOTO id=... — never mix descriptions across IDs. Write a concrete 6-12 word visualSummary describing the tangible subject, materials, and light in each photo (natural sentence case, zero timestamps, zero cities, zero "Photo of..." filler). Return { items: [{ photoId, visualSummary }] }.',
+            parts,
+            schema: geminiBackfillCaptionSchema,
+            temperature: 0.25,
+            timeoutMs: 30000,
+            apiKeyOverride,
+          });
+          results.push(res.items);
+        } catch {
+          // Keep deterministic metadata fallback caption if an individual backfill batch fails.
+        }
+      }
     }),
   );
 
   const updates = new Map<string, string>();
-  for (const r of results) {
-    if (r.status !== "fulfilled") continue;
-    for (const item of r.value) {
+  for (const items of results) {
+    for (const item of items) {
       const clean = item.visualSummary.trim();
       if (
         clean &&
@@ -1235,6 +1267,11 @@ export async function runStoryEditor(
       options.apiKeyOverride,
     );
   }
+
+  spreads = spreads.map((sp) => ({
+    ...sp,
+    vibeTags: dedupeVibeTags(sp.vibeTags, sp.dateRangeLabel),
+  }));
 
   const heroSelections: HeroSelection[] = spreads.map((sp) => {
     const leadId = sp.photoIds[0] ?? keptPhotos[0].id;
