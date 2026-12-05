@@ -160,24 +160,26 @@ export function WrappedIndexSpread({
               <div className="font-mono" style={{ fontSize: "12px", color: headerMuted }}>
                 <EditableText
                   as="span"
-                  value={spread.chapterLabel ?? "Day Clock"}
+                  value={spread.headline ?? "Departures & Crossings · 07:48–21:18"}
                   editable={editable}
-                  onCommit={(chapterLabel) => onUpdateSpread?.(spread.id, { chapterLabel })}
+                  onCommit={(headline) => onUpdateSpread?.(spread.id, { headline })}
                 />
                 {spread.dateRangeLabel ? ` · ${spread.dateRangeLabel}` : ""}
               </div>
               <EditableText
                 as="h1"
                 className="font-display"
-                value={spread.headline ?? "Departures & Crossings · 07:48–21:18"}
+                value={spread.chapterLabel ?? "Day Clock"}
                 editable={editable}
-                onCommit={(headline) => onUpdateSpread?.(spread.id, { headline })}
+                onCommit={(chapterLabel) => onUpdateSpread?.(spread.id, { chapterLabel })}
                 style={{
-                  margin: "3px 0 0",
-                  fontSize: "28px",
+                  margin: "4px 0 0",
+                  fontSize: "34px",
                   fontWeight: 800,
                   fontStyle: "normal",
-                  lineHeight: 0.96,
+                  lineHeight: 0.88,
+                  letterSpacing: "-0.015em",
+                  textTransform: "uppercase",
                   color: headerInk,
                 }}
               />
@@ -558,11 +560,12 @@ export function WrappedIndexSpread({
               onCommit={(chapterLabel) => onUpdateSpread?.(spread.id, { chapterLabel })}
               style={{
                 margin: 0,
-                fontSize: "42px",
+                fontSize: "48px",
                 fontWeight: 800,
                 fontStyle: "normal",
-                lineHeight: 0.9,
-                letterSpacing: "-0.015em",
+                lineHeight: 0.86,
+                letterSpacing: "-0.02em",
+                textTransform: "uppercase",
                 color: "var(--ch-ink)",
               }}
             />

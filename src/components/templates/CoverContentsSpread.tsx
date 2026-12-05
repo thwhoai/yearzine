@@ -109,9 +109,10 @@ export function CoverContentsSpread({
                 margin: 0,
                 fontStyle: "normal",
                 fontWeight: 800,
-                fontSize: "clamp(4.4rem, 7.6vw, 6.8rem)",
-                lineHeight: 0.86,
-                letterSpacing: "-0.025em",
+                fontSize: "clamp(4.8rem, 8.2vw, 7.2rem)",
+                lineHeight: 0.84,
+                letterSpacing: "-0.02em",
+                textTransform: "uppercase",
                 color: "#f2c938",
               }}
             />
@@ -210,13 +211,14 @@ export function CoverContentsSpread({
                 margin: 0,
                 fontStyle: "normal",
                 fontWeight: 800,
-                fontSize: "40px",
+                fontSize: "42px",
                 lineHeight: 0.88,
-                letterSpacing: "-0.015em",
+                letterSpacing: "-0.02em",
+                textTransform: "uppercase",
                 color: "#141413",
               }}
             >
-              Contents
+              CONTENTS
             </h2>
             <span
               className="font-mono"

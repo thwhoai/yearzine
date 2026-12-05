@@ -10,10 +10,10 @@ function formatFolio(pageNumber: number): string {
 }
 
 function splitWordAcrossSpine(word: string): [string, string] {
-  const clean = word.trim();
-  if (!clean) return ["Aug", "ust"];
+  const clean = word.trim().toUpperCase();
+  if (!clean) return ["AUG", "UST"];
   if (clean.length === 1) return [clean, ""];
-  const mid = Math.ceil(clean.length / 2);
+  const mid = Math.floor(clean.length / 2);
   return [clean.slice(0, mid), clean.slice(mid)];
 }
 
@@ -31,7 +31,8 @@ export function GiantMonthOpenerSpread({
 }: SpreadTemplateProps) {
   const startPage = spread.pageNumberStart ?? 3;
   const openerWord = (spread.chapterLabel || spread.headline || "August").trim();
-  const [leftWord, rightWord] = splitWordAcrossSpine(openerWord);
+  const displayWord = openerWord.toUpperCase();
+  const [leftWord, rightWord] = splitWordAcrossSpine(displayWord);
 
   const frames = spread.photoIds
     .slice(0, 4)
@@ -99,8 +100,8 @@ export function GiantMonthOpenerSpread({
               fontStyle: "normal",
               fontWeight: 800,
               fontSize: "clamp(5.2rem, 10.4vw, 9rem)",
-              lineHeight: 0.82,
-              letterSpacing: "-0.04em",
+              lineHeight: 0.84,
+              letterSpacing: "-0.03em",
               color: "var(--ch-ink, #141413)",
               userSelect: "none",
             }}
@@ -259,8 +260,8 @@ export function GiantMonthOpenerSpread({
               fontStyle: "normal",
               fontWeight: 800,
               fontSize: "clamp(5.2rem, 10.4vw, 9rem)",
-              lineHeight: 0.82,
-              letterSpacing: "-0.04em",
+              lineHeight: 0.84,
+              letterSpacing: "-0.03em",
               color: "var(--ch-ink, #141413)",
               userSelect: "none",
             }}

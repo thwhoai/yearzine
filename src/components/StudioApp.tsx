@@ -365,9 +365,13 @@ export function StudioApp() {
         >
           <span
             className="font-display"
-            style={{ fontSize: "20px", fontWeight: 800, letterSpacing: "-0.01em" }}
+            style={{
+              fontSize: "20px",
+              fontWeight: 800,
+              letterSpacing: "0.01em",
+            }}
           >
-            Yearzine
+            YEARZINE
           </span>
           <Link
             href="/lookbook"
@@ -413,14 +417,14 @@ export function StudioApp() {
                 className="font-display"
                 style={{
                   margin: 0,
-                  fontSize: "clamp(48px, 6vw, 72px)",
+                  fontSize: "clamp(52px, 6.2vw, 76px)",
                   fontWeight: 800,
-                  lineHeight: 0.92,
-                  letterSpacing: "-0.02em",
+                  lineHeight: 0.88,
+                  letterSpacing: "-0.015em",
                   color: "var(--studio-ink)",
                 }}
               >
-                Yearzine
+                YEARZINE
               </h1>
               <p
                 className="font-serif"
@@ -791,9 +795,13 @@ export function StudioApp() {
         >
           <span
             className="font-display"
-            style={{ fontSize: "20px", fontWeight: 800, letterSpacing: "-0.01em" }}
+            style={{
+              fontSize: "20px",
+              fontWeight: 800,
+              letterSpacing: "0.01em",
+            }}
           >
-            Yearzine
+            YEARZINE
           </span>
           <span
             aria-hidden="true"

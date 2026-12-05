@@ -364,10 +364,11 @@ function MiniSpreadPreview({
               fontWeight: 800,
               color: "#F2C938",
               lineHeight: 0.9,
+              letterSpacing: "-0.01em",
               textShadow: "0 1px 3px rgba(0,0,0,0.55)",
             }}
           >
-            Yearzine
+            YEARZINE
           </span>
         </div>
         <div
@@ -380,10 +381,16 @@ function MiniSpreadPreview({
           }}
         >
           <span
-            className="font-serif"
-            style={{ fontSize: "12px", fontWeight: 500, color: "#161513" }}
+            className="font-display"
+            style={{
+              fontSize: "13px",
+              fontWeight: 800,
+              lineHeight: 0.95,
+              letterSpacing: "-0.01em",
+              color: "#161513",
+            }}
           >
-            Contents
+            CONTENTS
           </span>
           <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
             {[0, 1, 2, 3].map((row) => (
@@ -476,6 +483,8 @@ function MiniSpreadPreview({
   }
 
   if (spread.template === "giant_month_opener") {
+    const openerWord = (spread.chapterLabel || "AUGUST").toUpperCase();
+    const splitAt = Math.max(1, Math.floor(openerWord.length / 2));
     return (
       <>
         <div
@@ -491,12 +500,13 @@ function MiniSpreadPreview({
             style={{
               fontSize: "20px",
               fontWeight: 800,
-              lineHeight: 0.9,
+              lineHeight: 0.84,
+              letterSpacing: "-0.02em",
               textAlign: "right",
               color: stockInk,
             }}
           >
-            {(spread.chapterLabel || "August").slice(0, 3)}
+            {openerWord.slice(0, splitAt)}
           </span>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px" }}>
             {thumbs.slice(0, 2).map((p) => (
@@ -530,12 +540,13 @@ function MiniSpreadPreview({
             style={{
               fontSize: "20px",
               fontWeight: 800,
-              lineHeight: 0.9,
+              lineHeight: 0.84,
+              letterSpacing: "-0.02em",
               textAlign: "left",
               color: stockInk,
             }}
           >
-            {(spread.chapterLabel || "August").slice(3)}
+            {openerWord.slice(splitAt)}
           </span>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px" }}>
             {thumbs.slice(2, 4).map((p) => (
@@ -605,19 +616,33 @@ function MiniSpreadPreview({
   }
 
   if (spread.template === "wrapped_index" && spread.wrappedVariant === "transit_timeline") {
+    const transitTitle = (spread.chapterLabel || "DAY CLOCK").toUpperCase();
     return (
       <>
         {[0, 1].map((side) => (
           <div
             key={side}
             style={{
-              padding: "8px",
+              padding: "6px 8px",
               display: "flex",
               flexDirection: "column",
               justifyContent: "space-between",
-              gap: "4px",
+              gap: "3px",
             }}
           >
+            {side === 0 && (
+              <span
+                className="font-display"
+                style={{
+                  fontSize: "12px",
+                  fontWeight: 800,
+                  lineHeight: 0.9,
+                  color: stockInk,
+                }}
+              >
+                {transitTitle}
+              </span>
+            )}
             {[0, 1, 2].map((band) => {
               const p = thumbs[band * 3 + side];
               return (
@@ -675,9 +700,14 @@ function MiniSpreadPreview({
       >
         <span
           className="font-display"
-          style={{ fontSize: "13px", fontWeight: 700, color: stockInk }}
+          style={{
+            fontSize: "14px",
+            fontWeight: 800,
+            lineHeight: 0.95,
+            color: stockInk,
+          }}
         >
-          {spread.chapterLabel || "Gallery"}
+          {(spread.chapterLabel || "GALLERY").toUpperCase()}
         </span>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", flex: 1 }}>
           {thumbs.slice(0, 2).map((p) => (

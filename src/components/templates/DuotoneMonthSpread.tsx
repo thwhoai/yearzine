@@ -135,15 +135,7 @@ export function DuotoneMonthSpread({
             fontWeight: 500,
           }}
         >
-          <span>
-            <EditableText
-              as="span"
-              value={spread.chapterLabel ?? "Plate IV · Kyoto"}
-              editable={editable}
-              onCommit={(chapterLabel) => onUpdateSpread?.(spread.id, { chapterLabel })}
-            />
-            {spread.dateRangeLabel ? ` · ${spread.dateRangeLabel}` : ""}
-          </span>
+          <span>{spread.dateRangeLabel || "Plate IV · Monograph"}</span>
           <span style={{ color: palette.muted }}>Two-ink monograph</span>
         </div>
 
@@ -157,22 +149,40 @@ export function DuotoneMonthSpread({
             borderBottom: `1px solid ${palette.rule}`,
           }}
         >
-          <EditableText
-            as="h1"
-            className="font-display"
-            value={spread.headline ?? spread.chapterLabel ?? "Kyoto"}
-            editable={editable}
-            onCommit={(headline) => onUpdateSpread?.(spread.id, { headline })}
-            style={{
-              margin: 0,
-              fontSize: "34px",
-              fontWeight: 800,
-              fontStyle: "normal",
-              lineHeight: 0.94,
-              letterSpacing: "-0.015em",
-              color: palette.ink,
-            }}
-          />
+          <div style={{ minWidth: 0 }}>
+            <EditableText
+              as="h1"
+              className="font-display"
+              value={spread.chapterLabel ?? "Kyoto"}
+              editable={editable}
+              onCommit={(chapterLabel) => onUpdateSpread?.(spread.id, { chapterLabel })}
+              style={{
+                margin: 0,
+                fontSize: "48px",
+                fontWeight: 800,
+                fontStyle: "normal",
+                lineHeight: 0.86,
+                letterSpacing: "-0.02em",
+                textTransform: "uppercase",
+                color: palette.ink,
+              }}
+            />
+            {spread.headline && (
+              <EditableText
+                as="p"
+                value={spread.headline}
+                editable={editable}
+                onCommit={(headline) => onUpdateSpread?.(spread.id, { headline })}
+                style={{
+                  margin: "5px 0 0",
+                  fontSize: "13px",
+                  fontWeight: 500,
+                  lineHeight: 1.25,
+                  color: palette.ink,
+                }}
+              />
+            )}
+          </div>
           <div
             className="font-mono"
             style={{
