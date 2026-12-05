@@ -1,0 +1,40 @@
+# Dependencies & build output (rebuilt inside the image)
+node_modules
+.next
+out
+dist
+build
+
+# VCS & local tooling
+.git
+.gitignore
+.vscode
+.idea
+
+# Secrets (never shipped to a build context)
+.env
+.env.*
+!.env.example
+.env.agents
+
+# Private photos & local reference scans
+private-photos
+local-photos
+refs
+*.heic
+*.HEIC
+
+# Test & report artifacts
+test-results
+playwright-report
+blob-report
+
+# Docker self
+Dockerfile
+.dockerignore
+
+# Misc
+*.log
+.DS_Store
+README.md
+LICENSE
