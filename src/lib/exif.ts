@@ -19,6 +19,8 @@ export interface ExtractedPhotoMetadata {
   height: number | null;
   /** EXIF orientation tag (1-8), or null when absent. */
   orientation: number | null;
+  /** True when EXIF Make/Model indicates an Apple iPhone camera. */
+  isIphone: boolean;
 }
 
 const EMPTY_METADATA: ExtractedPhotoMetadata = {
@@ -27,6 +29,7 @@ const EMPTY_METADATA: ExtractedPhotoMetadata = {
   width: null,
   height: null,
   orientation: null,
+  isIphone: false,
 };
 
 function toIsoTimestamp(value: unknown): string | null {
@@ -72,6 +75,10 @@ export async function extractPhotoMetadata(
     if (!data) {
       return { ...EMPTY_METADATA };
     }
+    const make = typeof data.Make === "string" ? data.Make.trim() : "";
+    const model = typeof data.Model === "string" ? data.Model.trim() : "";
+    const isIphone = /apple/i.test(make) || /^iphone/i.test(model);
+
     return {
       capturedAt:
         toIsoTimestamp(data.DateTimeOriginal) ??
@@ -85,6 +92,7 @@ export async function extractPhotoMetadata(
         data.ExifImageHeight ?? data.PixelYDimension ?? data.ImageHeight,
       ),
       orientation: toOrientation(data.Orientation),
+      isIphone,
     };
   } catch {
     // Unparseable or EXIF-less file; ingestion continues with null metadata.

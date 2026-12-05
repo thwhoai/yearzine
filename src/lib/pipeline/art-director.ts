@@ -1,6 +1,11 @@
 import { z } from "zod";
 
-import { callGeminiJson, isGeminiConfigured } from "@/lib/gemini";
+import {
+  callGeminiJson,
+  classifyGeminiError,
+  GeminiApiError,
+  isGeminiConfigured,
+} from "@/lib/gemini";
 import type { PhotoEditorOutput } from "@/lib/pipeline/photo-editor";
 import {
   collectUniqueCities,
@@ -28,6 +33,7 @@ import type { SessionRecord } from "@/lib/session-store";
 export interface ArtDirectorOutput {
   issuePlan: IssuePlan;
   usedGemini: boolean;
+  geminiWarning: string | null;
 }
 
 const geminiArtDirectionSchema = z.object({
@@ -148,26 +154,38 @@ function buildFallbackDirection(
   editorOutput: PhotoEditorOutput,
   seedBrief: CreativeSeedDirectives,
 ): DirectionContract {
-  const { keptPhotos, cutPhotos } = editorOutput;
+  const { keptPhotos } = editorOutput;
   const cities = collectUniqueCities(keptPhotos);
   const dateRange = computeCollapsedDateRange(keptPhotos);
   const pageCount = story.spreads.length * 2;
   const placeSummary =
-    cities.length > 0 ? cities.slice(0, 5).join(", ") : "your camera roll";
+    cities.length > 0 ? cities.slice(0, 4).join(", ") : dateRange;
+
+  const rawThesis =
+    cities.length > 0
+      ? `${keptPhotos.length} photographs across ${placeSummary} sequenced into ${pageCount} pages.`
+      : `${keptPhotos.length} photographs from ${dateRange} sequenced into ${pageCount} pages.`;
+  const thesis =
+    rawThesis.length <= 140
+      ? rawThesis
+      : `${keptPhotos.length} photographs from ${dateRange} sequenced into ${pageCount} pages.`.slice(
+          0,
+          140,
+        );
 
   const pacingDescription =
     density === "loud"
       ? "high-chroma chapter stocks, split condensed openers, and brisk visual rhythm"
       : density === "quiet"
-        ? "uncoated archival paper, wide negative-space margins, and unhurried pacing"
-        : "alternating saturated openers, 70/30 cross-spine spreads, and cobalt/terracotta duotone plates";
+        ? "uncoated archival paper, wide margins, and unhurried pacing"
+        : "alternating saturated openers, full-bleed spreads, and cobalt or terracotta plates";
 
   return {
-    thesis: `${pageCount} tactile print pages edited from ${session.photos.length} frames (${keptPhotos.length} kept, ${cutPhotos.length} cut) across ${placeSummary}.`,
+    thesis,
     ownWorld: `Warm archival paper paired with ${pacingDescription}.`,
     story: session.isDemo
-      ? "Moves from summer coastal light and Singapore rain into Kyoto cobalt timber, nine shared meals, quiet water, and a 24-hour transit clock."
-      : `Traces ${dateRange} across ${story.spreads.length} spreads — balancing anchor memories, contact indexes, and quiet intervals.`,
+      ? "Moves from summer coastal light and Singapore rain into Kyoto timber, nine shared meals, valley water, and a 24-hour clock."
+      : `Traces ${dateRange} across ${story.spreads.length} spreads — balancing lead frames, contact sheets, and breathing room.`,
     skeleton: `${pageCount} pages across ${story.spreads.length} sequential spreads with non-repeating frames and grounded tabular metadata.`,
     form: `Condensed Barlow display headers, Newsreader roman prose, and tabular mono captions — ${seedBrief.leadMood}.`,
   };
@@ -201,8 +219,14 @@ export async function runArtDirector(
     seedBrief,
   );
   let usedGemini = false;
+  let geminiWarning: string | null = null;
 
-  if (!options.deterministicOnly && isGeminiConfigured(options.apiKeyOverride)) {
+  if (
+    !options.deterministicOnly &&
+    !editorOutput.geminiWarning &&
+    !story.geminiWarning &&
+    isGeminiConfigured(options.apiKeyOverride)
+  ) {
     const spreadBriefs = spreads.map((s) => ({
       id: s.id,
       template: s.template,
@@ -215,7 +239,7 @@ export async function runArtDirector(
     const systemInstruction = `You are Agent 3 (Art Director) for Yearzine, an independent print photography magazine combining Popeye / Casa Brutus energy with Apartamento paper restraint.
 Return JSON matching { "direction": { thesis, ownWorld, story, skeleton, form }, "spreadStyling"?: [{ spreadId, chapterColor, duotone }] }.
 Rules:
-1. Write all 5 DirectionContract fields in crisp, concrete editorial English (natural sentence case, zero ALL-CAPS spam, zero generic AI hype).
+1. Keep direction.thesis to a crisp 1-2 sentence print note (<= 140 chars, zero buzzwords or generic AI hype). Write all fields in natural sentence case, zero ALL-CAPS spam.
 2. Incorporate the mood directive naturally without inventing fake events or exposing internal parameters.
 3. For spreadStyling (optional), keep cover_contents and quiet_spread on "paper" with duotone "none"; keep loud openers on saturated stock ("canary", "sky", "rose", "vermilion") with duotone "none"; keep duotone_month on "paper" with "cobalt", "olive", or "terracotta".`;
 
@@ -264,9 +288,14 @@ Rules:
           };
         });
       }
-    } catch {
+    } catch (err) {
       // Fallback already populated cleanly.
       usedGemini = false;
+      const classified =
+        err instanceof GeminiApiError ? err : classifyGeminiError(err);
+      if (classified.kind === "auth" || classified.kind === "quota") {
+        geminiWarning = classified.message;
+      }
     }
   }
 
@@ -277,9 +306,10 @@ Rules:
     year: story.year,
     trim,
     density,
+    filmStock: "portra_50",
     direction,
     spreads,
   };
 
-  return { issuePlan, usedGemini };
+  return { issuePlan, usedGemini, geminiWarning };
 }

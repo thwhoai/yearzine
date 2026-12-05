@@ -9,9 +9,53 @@ interface EditorialDecisionsDrawerProps {
   bundle: IssueBundle;
   photosById: Record<string, PhotoAsset>;
   onClose: () => void;
+  onOpenGeminiModal?: () => void;
+  onJumpToSpread?: (spreadId: string) => void;
 }
 
 type DrawerTab = "cuts" | "direction" | "critic";
+
+function DrawerImage({
+  src,
+  alt,
+  fallbackText,
+}: {
+  src: string | null | undefined;
+  alt: string;
+  fallbackText: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  if (!src || failed) {
+    return (
+      <span
+        className="font-mono"
+        style={{
+          fontSize: "12px",
+          color: "#575248",
+          textAlign: "center",
+          padding: "6px",
+        }}
+      >
+        {fallbackText}
+      </span>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      onError={() => setFailed(true)}
+      style={{
+        width: "100%",
+        height: "100%",
+        objectFit: "cover",
+        display: "block",
+      }}
+    />
+  );
+}
 
 /**
  * Slide-over editorial inspection drawer exposing curation cuts, hero rationales,
@@ -22,6 +66,8 @@ export function EditorialDecisionsDrawer({
   bundle,
   photosById,
   onClose,
+  onOpenGeminiModal,
+  onJumpToSpread,
 }: EditorialDecisionsDrawerProps) {
   const [activeTab, setActiveTab] = useState<DrawerTab>("cuts");
 
@@ -56,6 +102,11 @@ export function EditorialDecisionsDrawer({
     const end = String((s.pageNumberStart ?? i * 2 + 1) + 1).padStart(2, "0");
     spreadTitleById[s.id] = `p. ${start}–${end} ${s.chapterLabel || s.headline || s.template}`;
   }
+
+  const handleJump = (spreadId: string) => {
+    onJumpToSpread?.(spreadId);
+    onClose();
+  };
 
   return (
     <div
@@ -134,6 +185,39 @@ export function EditorialDecisionsDrawer({
             Close
           </button>
         </div>
+
+        {decisions.geminiWarning && (
+          <div
+            role="alert"
+            style={{
+              padding: "10px 22px",
+              background: "#FDF2F0",
+              borderBottom: "1px solid #D8D0C1",
+              color: "#7A1910",
+              fontSize: "12px",
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "10px",
+            }}
+          >
+            <span>{decisions.geminiWarning}</span>
+            {onOpenGeminiModal && (
+              <button
+                type="button"
+                className="yz-btn"
+                onClick={() => {
+                  onClose();
+                  onOpenGeminiModal();
+                }}
+                style={{ fontSize: "12px", padding: "4px 10px" }}
+              >
+                Update Gemini key
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Tab strip */}
         <div
@@ -243,20 +327,16 @@ export function EditorialDecisionsDrawer({
                               background: "#EAE4D6",
                               border: "1px solid #D8D0C1",
                               overflow: "hidden",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
                             }}
                           >
-                            {src && (
-                              <img
-                                src={src}
-                                alt={photo?.fileName || item.photoId}
-                                style={{
-                                  width: "100%",
-                                  height: "100%",
-                                  objectFit: "cover",
-                                  display: "block",
-                                }}
-                              />
-                            )}
+                            <DrawerImage
+                              src={src}
+                              alt={photo?.fileName || item.photoId}
+                              fallbackText="N/A"
+                            />
                           </div>
 
                           <div
@@ -324,72 +404,88 @@ export function EditorialDecisionsDrawer({
                 >
                   Spread hero rationales ({decisions.heroSelections.length})
                 </h3>
-                <div
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    borderTop: "1px solid #D8D0C1",
-                  }}
-                >
-                  {decisions.heroSelections.map((sel) => {
-                    const photo = photosById[sel.photoId];
-                    const src = photo?.thumbUrl || photo?.url || "";
-                    return (
-                      <div
-                        key={`${sel.spreadId}-${sel.photoId}`}
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: "56px 1fr",
-                          gap: "12px",
-                          padding: "10px 0",
-                          borderBottom: "1px solid #D8D0C1",
-                          alignItems: "center",
-                        }}
-                      >
-                        <div
+                {decisions.heroSelections.length === 0 ? (
+                  <p style={{ margin: 0, fontSize: "13px", color: "#575248" }}>
+                    No spread hero rationales recorded for this archive.
+                  </p>
+                ) : (
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      borderTop: "1px solid #D8D0C1",
+                    }}
+                  >
+                    {decisions.heroSelections.map((sel) => {
+                      const photo = photosById[sel.photoId];
+                      const src = photo?.thumbUrl || photo?.url || "";
+                      const spreadLabel =
+                        spreadTitleById[sel.spreadId] || sel.spreadId;
+                      return (
+                        <button
+                          key={`${sel.spreadId}-${sel.photoId}`}
+                          type="button"
+                          onClick={() => handleJump(sel.spreadId)}
                           style={{
-                            width: "56px",
-                            height: "44px",
-                            background: "#EAE4D6",
-                            border: "1px solid #D8D0C1",
-                            overflow: "hidden",
+                            display: "grid",
+                            gridTemplateColumns: "56px 1fr",
+                            gap: "12px",
+                            padding: "10px 4px",
+                            border: "none",
+                            borderBottom: "1px solid #D8D0C1",
+                            background: "transparent",
+                            textAlign: "left",
+                            alignItems: "center",
+                            cursor: "pointer",
+                            width: "100%",
                           }}
                         >
-                          {src && (
-                            <img
-                              src={src}
-                              alt={photo?.fileName || sel.photoId}
-                              style={{
-                                width: "100%",
-                                height: "100%",
-                                objectFit: "cover",
-                                display: "block",
-                              }}
-                            />
-                          )}
-                        </div>
-                        <div style={{ minWidth: 0 }}>
-                          <div
-                            className="font-mono"
-                            style={{ fontSize: "12px", color: "#575248" }}
-                          >
-                            {spreadTitleById[sel.spreadId] || sel.spreadId}
-                          </div>
                           <div
                             style={{
-                              fontSize: "13px",
-                              color: "#161513",
-                              marginTop: "2px",
-                              lineHeight: 1.4,
+                              width: "56px",
+                              height: "44px",
+                              background: "#EAE4D6",
+                              border: "1px solid #D8D0C1",
+                              overflow: "hidden",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
                             }}
                           >
-                            {sel.rationale}
+                            <DrawerImage
+                              src={src}
+                              alt={photo?.fileName || sel.photoId}
+                              fallbackText="N/A"
+                            />
                           </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                          <div style={{ minWidth: 0 }}>
+                            <div
+                              className="font-mono"
+                              style={{
+                                fontSize: "12px",
+                                color: "#575248",
+                                textDecoration: "underline",
+                                textUnderlineOffset: "3px",
+                              }}
+                            >
+                              {spreadLabel}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: "13px",
+                                color: "#161513",
+                                marginTop: "2px",
+                                lineHeight: 1.4,
+                              }}
+                            >
+                              {sel.rationale}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </section>
             </>
           )}
@@ -463,14 +559,25 @@ export function EditorialDecisionsDrawer({
                 }}
               >
                 <div>
-                  <div
+                  <button
+                    type="button"
+                    onClick={() => handleJump(critic.targetSpreadId)}
                     className="font-mono"
-                    style={{ fontSize: "12px", color: "#575248" }}
+                    style={{
+                      padding: 0,
+                      border: "none",
+                      background: "transparent",
+                      fontSize: "12px",
+                      color: "#575248",
+                      textDecoration: "underline",
+                      textUnderlineOffset: "3px",
+                      cursor: "pointer",
+                    }}
                   >
                     Target spread:{" "}
                     {spreadTitleById[critic.targetSpreadId] ||
                       critic.targetSpreadId}
-                  </div>
+                  </button>
                   <div
                     style={{
                       marginTop: "4px",
@@ -544,25 +651,11 @@ export function EditorialDecisionsDrawer({
                         justifyContent: "center",
                       }}
                     >
-                      {shot.url ? (
-                        <img
-                          src={shot.url}
-                          alt={shot.label}
-                          style={{
-                            width: "100%",
-                            height: "100%",
-                            objectFit: "cover",
-                            display: "block",
-                          }}
-                        />
-                      ) : (
-                        <span
-                          className="font-mono"
-                          style={{ fontSize: "12px", color: "#575248" }}
-                        >
-                          Screenshot pending
-                        </span>
-                      )}
+                      <DrawerImage
+                        src={shot.url}
+                        alt={shot.label}
+                        fallbackText="Visual proof unavailable"
+                      />
                     </div>
                   </figure>
                 ))}

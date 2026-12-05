@@ -16,6 +16,8 @@ export const PRINT_TRIM_DIMENSIONS: Record<
   PrintTrim,
   { width: string; height: string; bleedLabel: string }
 > = {
+  // A5 (148x210mm) + 3mm bleed on all four edges = 154x216mm
+  a5: { width: "154mm", height: "216mm", bleedLabel: "148x210mm + 3mm bleed" },
   // A4 (210x297mm) + 3mm bleed on all four edges = 216x303mm
   a4: { width: "216mm", height: "303mm", bleedLabel: "210x297mm + 3mm bleed" },
   // US Magazine (8.25x10.75in) + 0.125in bleed on all four edges = 8.5x11in

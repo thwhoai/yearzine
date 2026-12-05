@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { EditableText } from "@/components/EditableText";
 import type { PhotoAsset } from "@/lib/schema";
 import {
@@ -14,28 +14,41 @@ function formatPageNumber(num: number): string {
 }
 
 function buildExifLine(photo: PhotoAsset | undefined): string {
-  if (!photo) return "Archival plate";
+  if (!photo) return "";
   const parts = [photo.dateStamp, photo.timeStamp, photo.locationLabel].filter(
     (part): part is string => Boolean(part && part.trim())
   );
   return parts.length > 0 ? parts.join(" · ") : photo.fileName;
 }
 
-function buildSupportingCaption(
-  photo: PhotoAsset | undefined,
-  existing: string | undefined,
-  figIndex: number
-): string {
-  const cleaned = cleanCaptionText(existing, photo);
-  if (cleaned) {
-    return `Fig. 0${figIndex} · ${cleaned}`;
-  }
-  const detail = [photo?.timeStamp, photo?.locationLabel]
-    .filter((part): part is string => Boolean(part && part.trim()))
-    .join(" · ");
-  return detail
-    ? `Fig. 0${figIndex} · ${detail}`
-    : `Fig. 0${figIndex} · Detail plate`;
+function PlateUnavailable({
+  minHeight,
+  dark = false,
+}: {
+  minHeight?: string;
+  dark?: boolean;
+}) {
+  return (
+    <div
+      style={{
+        width: "100%",
+        height: "100%",
+        minHeight,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: dark ? "#262420" : "#eae4d6",
+        color: dark ? "#d8d0c1" : "#575248",
+        fontFamily: "var(--font-mono), ui-monospace, monospace",
+        fontSize: "12px",
+        letterSpacing: "0.04em",
+        padding: "12px",
+        textAlign: "center",
+      }}
+    >
+      Plate unavailable
+    </div>
+  );
 }
 
 export function PersonalMemorySpread({
@@ -44,9 +57,14 @@ export function PersonalMemorySpread({
   editable = false,
   onUpdateSpread,
 }: SpreadTemplateProps) {
+  const [failedUrls, setFailedUrls] = useState<Record<string, boolean>>({});
+  const markFailed = (url: string) =>
+    setFailedUrls((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
+
   const startPage = spread.pageNumberStart ?? 5;
   const heroId = spread.photoIds[0];
   const heroPhoto = heroId ? photosById[heroId] : undefined;
+  const heroFailed = Boolean(heroPhoto && failedUrls[heroPhoto.url]);
   const insetIds = spread.photoIds.slice(1, 3);
 
   const heroCity = heroPhoto?.locationLabel?.trim().toLowerCase();
@@ -56,13 +74,10 @@ export function PersonalMemorySpread({
     if (heroCity && t.toLowerCase() === heroCity) return false;
     return true;
   });
-  const vibeLine =
-    filteredVibeTags.length > 0
-      ? filteredVibeTags.join(" · ")
-      : "Unhurried · Night steam";
+  const vibeLine = filteredVibeTags.join(" · ");
 
-  const chapterEdgeLabel = spread.chapterLabel || "Chapter 02 · Late summer";
-  const headlineText = spread.headline || "Corner Table After Rain · 14/08/26";
+  const chapterEdgeLabel = spread.chapterLabel?.trim() || "";
+  const headlineText = spread.headline?.trim() || "";
   const cleanDateRange = dedupeDateRange(spread.dateRangeLabel);
   const showDateRange =
     Boolean(cleanDateRange) &&
@@ -73,9 +88,7 @@ export function PersonalMemorySpread({
   const footerLabel =
     subhead && subhead.toLowerCase() !== heroCity ? subhead : "Chapter notes";
 
-  const noteText =
-    spread.note ||
-    "Twenty minutes after the downpour cleared, the room still held the warmth of hanging lamps and timber tables while the street cooled outside.";
+  const noteText = spread.note?.trim() ?? "";
 
   const leftFolio = formatPageNumber(startPage);
   const rightFolio = formatPageNumber(startPage + 1);
@@ -92,10 +105,17 @@ export function PersonalMemorySpread({
           background: "#1b1a17",
         }}
       >
-        {heroPhoto ? (
+        {heroPhoto && !heroFailed ? (
           <img
             src={heroPhoto.url}
-            alt={spread.captions[heroPhoto.id] || headlineText}
+            alt={
+              cleanCaptionText(spread.captions[heroPhoto.id], heroPhoto) ||
+              headlineText ||
+              heroPhoto.fileName
+            }
+            className="yz-crossspine-hero"
+            data-iphone={heroPhoto.isIphone ? "true" : "false"}
+            onError={() => markFailed(heroPhoto.url)}
             style={{
               position: "absolute",
               top: 0,
@@ -110,13 +130,9 @@ export function PersonalMemorySpread({
             }}
           />
         ) : (
-          <div
-            style={{
-              position: "absolute",
-              inset: 0,
-              background: "#ebe4d6",
-            }}
-          />
+          <div style={{ position: "absolute", inset: 0 }}>
+            <PlateUnavailable dark />
+          </div>
         )}
 
         {/* Legibility gradient scrim along bottom edge */}
@@ -153,7 +169,7 @@ export function PersonalMemorySpread({
           }}
         >
           <span>{leftFolio}</span>
-          <span>{exifStamp}</span>
+          {exifStamp ? <span>{exifStamp}</span> : null}
         </div>
       </div>
 
@@ -170,6 +186,7 @@ export function PersonalMemorySpread({
         {/* 22% cross-spine continuation strip */}
         <div
           aria-hidden="true"
+          className="yz-crossspine-strip"
           style={{
             position: "absolute",
             top: 0,
@@ -177,13 +194,15 @@ export function PersonalMemorySpread({
             left: 0,
             width: "22%",
             overflow: "hidden",
-            background: "#1b1a17",
+            background: heroFailed ? "#262420" : "#1b1a17",
           }}
         >
-          {heroPhoto ? (
+          {heroPhoto && !heroFailed ? (
             <img
               src={heroPhoto.url}
               alt=""
+              data-iphone={heroPhoto.isIphone ? "true" : "false"}
+              onError={() => markFailed(heroPhoto.url)}
               style={{
                 position: "absolute",
                 top: 0,
@@ -202,6 +221,7 @@ export function PersonalMemorySpread({
 
         {/* Remaining 78% editorial paper zone */}
         <div
+          className="yz-crossspine-col"
           style={{
             position: "absolute",
             top: 0,
@@ -217,52 +237,58 @@ export function PersonalMemorySpread({
           }}
         >
           {/* 90-degree rotated outer-edge chapter folio */}
-          <div
-            className="font-mono"
-            style={{
-              position: "absolute",
-              top: "32px",
-              right: "14px",
-              writingMode: "vertical-rl",
-              fontSize: "12px",
-              lineHeight: 1.2,
-              letterSpacing: "0.04em",
-              color: "var(--ch-muted, #575248)",
-              whiteSpace: "nowrap",
-              fontStyle: "normal",
-            }}
-          >
-            <EditableText
-              value={chapterEdgeLabel}
-              editable={editable}
-              onCommit={(val) =>
-                onUpdateSpread?.(spread.id, { chapterLabel: val })
-              }
-            />
-          </div>
-
-          {/* Headline + date range + vibe line */}
-          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-            <h2
+          {chapterEdgeLabel || editable ? (
+            <div
+              className="font-mono"
               style={{
-                margin: 0,
-                fontFamily: "var(--font-serif), Georgia, serif",
+                position: "absolute",
+                top: "32px",
+                right: "14px",
+                writingMode: "vertical-rl",
+                fontSize: "12px",
+                lineHeight: 1.2,
+                letterSpacing: "0.04em",
+                color: "var(--ch-muted, #575248)",
+                whiteSpace: "nowrap",
                 fontStyle: "normal",
-                fontWeight: 400,
-                fontSize: "clamp(21px, 2vw, 28px)",
-                lineHeight: 1.14,
-                letterSpacing: "-0.015em",
-                color: "var(--ch-ink, #141413)",
               }}
             >
               <EditableText
-                value={headlineText}
+                value={chapterEdgeLabel}
                 editable={editable}
+                placeholder="Chapter"
                 onCommit={(val) =>
-                  onUpdateSpread?.(spread.id, { headline: val })
+                  onUpdateSpread?.(spread.id, { chapterLabel: val })
                 }
               />
-            </h2>
+            </div>
+          ) : null}
+
+          {/* Headline + date range + vibe line */}
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+            {headlineText || editable ? (
+              <h2
+                style={{
+                  margin: 0,
+                  fontFamily: "var(--font-serif), Georgia, serif",
+                  fontStyle: "normal",
+                  fontWeight: 400,
+                  fontSize: "clamp(21px, 2vw, 28px)",
+                  lineHeight: 1.14,
+                  letterSpacing: "-0.015em",
+                  color: "var(--ch-ink, #141413)",
+                }}
+              >
+                <EditableText
+                  value={headlineText}
+                  editable={editable}
+                  placeholder="Add memory headline…"
+                  onCommit={(val) =>
+                    onUpdateSpread?.(spread.id, { headline: val })
+                  }
+                />
+              </h2>
+            ) : null}
 
             {showDateRange ? (
               <div
@@ -277,20 +303,22 @@ export function PersonalMemorySpread({
               </div>
             ) : null}
 
-            <div
-              className="font-mono"
-              style={{
-                borderTop: "1px solid var(--ch-rule, #d8d0c1)",
-                borderBottom: "1px solid var(--ch-rule, #d8d0c1)",
-                padding: "7px 0",
-                fontSize: "12px",
-                lineHeight: 1.35,
-                color: "var(--ch-muted, #575248)",
-                fontStyle: "normal",
-              }}
-            >
-              {vibeLine}
-            </div>
+            {vibeLine ? (
+              <div
+                className="font-mono"
+                style={{
+                  borderTop: "1px solid var(--ch-rule, #d8d0c1)",
+                  borderBottom: "1px solid var(--ch-rule, #d8d0c1)",
+                  padding: "7px 0",
+                  fontSize: "12px",
+                  lineHeight: 1.35,
+                  color: "var(--ch-muted, #575248)",
+                  fontStyle: "normal",
+                }}
+              >
+                {vibeLine}
+              </div>
+            ) : null}
           </div>
 
           {/* 1-2 inset supporting plates with 4px proof border */}
@@ -308,11 +336,21 @@ export function PersonalMemorySpread({
             >
               {insetIds.map((pid, idx) => {
                 const insetPhoto = photosById[pid];
-                const caption = buildSupportingCaption(
-                  insetPhoto,
-                  spread.captions[pid],
-                  idx + 2
+                const insetFailed = Boolean(
+                  insetPhoto && failedUrls[insetPhoto.url]
                 );
+                const figTag = `Fig. 0${idx + 2}`;
+                const cleanedCaption = cleanCaptionText(
+                  spread.captions[pid],
+                  insetPhoto
+                );
+                const exifMeta = [
+                  insetPhoto?.timeStamp,
+                  insetPhoto?.locationLabel,
+                ]
+                  .filter((p): p is string => Boolean(p && p.trim()))
+                  .join(" · ");
+
                 return (
                   <figure
                     key={pid}
@@ -333,10 +371,17 @@ export function PersonalMemorySpread({
                         background: "#eae4d6",
                       }}
                     >
-                      {insetPhoto ? (
+                      {insetPhoto && !insetFailed ? (
                         <img
                           src={insetPhoto.url}
-                          alt={caption}
+                          alt={
+                            cleanedCaption ||
+                            exifMeta ||
+                            insetPhoto.fileName ||
+                            figTag
+                          }
+                          data-iphone={insetPhoto.isIphone ? "true" : "false"}
+                          onError={() => markFailed(insetPhoto.url)}
                           style={{
                             width: "100%",
                             height: "100%",
@@ -344,27 +389,41 @@ export function PersonalMemorySpread({
                             display: "block",
                           }}
                         />
-                      ) : null}
+                      ) : (
+                        <PlateUnavailable />
+                      )}
                     </div>
-                    <figcaption
-                      className="font-mono"
-                      style={{
-                        fontSize: "12px",
-                        lineHeight: 1.35,
-                        color: "var(--ch-muted, #575248)",
-                        fontStyle: "normal",
-                      }}
-                    >
-                      <EditableText
-                        value={caption}
-                        editable={editable}
-                        onCommit={(val) =>
-                          onUpdateSpread?.(spread.id, {
-                            captionUpdate: { photoId: pid, caption: val },
-                          })
-                        }
-                      />
-                    </figcaption>
+
+                    {cleanedCaption || exifMeta || editable ? (
+                      <figcaption
+                        className="font-mono"
+                        style={{
+                          fontSize: "12px",
+                          lineHeight: 1.35,
+                          color: "var(--ch-muted, #575248)",
+                          fontStyle: "normal",
+                        }}
+                      >
+                        <span>{figTag}</span>
+                        {cleanedCaption || editable ? (
+                          <>
+                            <span> · </span>
+                            <EditableText
+                              value={cleanedCaption}
+                              editable={editable}
+                              placeholder={exifMeta || "Add caption…"}
+                              onCommit={(val) =>
+                                onUpdateSpread?.(spread.id, {
+                                  captionUpdate: { photoId: pid, caption: val },
+                                })
+                              }
+                            />
+                          </>
+                        ) : (
+                          <span> · {exifMeta}</span>
+                        )}
+                      </figcaption>
+                    ) : null}
                   </figure>
                 );
               })}
@@ -373,23 +432,26 @@ export function PersonalMemorySpread({
 
           {/* Grounded editor's note + bottom folio */}
           <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-            <p
-              style={{
-                margin: 0,
-                fontFamily: "var(--font-serif), Georgia, serif",
-                fontStyle: "normal",
-                fontWeight: 400,
-                fontSize: "clamp(13px, 1.05vw, 15px)",
-                lineHeight: 1.52,
-                color: "var(--ch-ink, #141413)",
-              }}
-            >
-              <EditableText
-                value={noteText}
-                editable={editable}
-                onCommit={(val) => onUpdateSpread?.(spread.id, { note: val })}
-              />
-            </p>
+            {noteText || editable ? (
+              <p
+                style={{
+                  margin: 0,
+                  fontFamily: "var(--font-serif), Georgia, serif",
+                  fontStyle: "normal",
+                  fontWeight: 400,
+                  fontSize: "clamp(13px, 1.05vw, 15px)",
+                  lineHeight: 1.52,
+                  color: "var(--ch-ink, #141413)",
+                }}
+              >
+                <EditableText
+                  value={noteText}
+                  editable={editable}
+                  placeholder="Add memory note…"
+                  onCommit={(val) => onUpdateSpread?.(spread.id, { note: val })}
+                />
+              </p>
+            ) : null}
 
             <div
               className="font-mono"

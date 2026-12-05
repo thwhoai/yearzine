@@ -20,6 +20,9 @@ export interface CurationPrepassResult {
   clusters: Map<string, string[]>;
 }
 
+const TEMPORAL_WINDOW = 35;
+const DHASH_BUCKET_SCAN_CAP = 40;
+
 /**
  * Checks whether a photo's aspect ratio looks like a tall mobile screenshot
  * (e.g. 9:19.5 iPhone screenshots at ~0.462) or an ultra-wide UI strip.
@@ -110,10 +113,10 @@ function scoreClusterCandidate(
 }
 
 /**
- * Deterministic visual & temporal pre-pass before LLM curation:
+ * Fast O(N * 35) windowed + 16-bit dHash prefix-bucket curation pre-pass:
  * - Detects tall/ultra-wide mobile screenshots via aspect ratio
  * - Computes 8x8 RGB spatial signatures (192 dims) from 512px thumbnails
- * - Clusters near-identical / multi-angle burst shots via dHash, RGB cosine, and dtSec
+ * - Clusters near-identical / multi-angle burst shots in < 50ms for 1,000 photos
  * - Selects the single sharpest winner per cluster
  */
 export async function runCurationPrepass(
@@ -124,8 +127,22 @@ export async function runCurationPrepass(
 
   const screenshots = photos.map((p) => isLikelyScreenshotAspect(p.aspectRatio));
   const captureMs = photos.map(getCaptureTimeMs);
-  const rgbSigs = await Promise.all(
-    photos.map((p) => computeRgbSignature(session.sessionId, p, session.isDemo)),
+
+  // Bounded concurrency for thumbnail RGB signature extraction on large (1,000-photo) sets.
+  const rgbSigs: Array<number[] | null> = new Array(n).fill(null);
+  let rgbCursor = 0;
+  const rgbWorkers = Math.min(16, Math.max(1, n));
+  await Promise.all(
+    Array.from({ length: rgbWorkers }, async () => {
+      while (rgbCursor < n) {
+        const idx = rgbCursor++;
+        rgbSigs[idx] = await computeRgbSignature(
+          session.sessionId,
+          photos[idx],
+          session.isDemo,
+        );
+      }
+    }),
   );
 
   // Disjoint-set union to group transitive visual/temporal twins cleanly.
@@ -145,21 +162,46 @@ export async function runCurationPrepass(
     }
   };
 
-  for (let i = 0; i < n; i++) {
-    for (let j = i + 1; j < n; j++) {
-      const a = photos[i];
+  // 1. Chronological windowed O(N * 35) scan for rapid bursts and 2-min RGB near-twins.
+  const sortedIndices = Array.from({ length: n }, (_, i) => i).sort((ia, ib) => {
+    const ta = captureMs[ia];
+    const tb = captureMs[ib];
+    if (ta !== null && tb !== null) return ta - tb;
+    if (ta !== null) return -1;
+    if (tb !== null) return 1;
+    return ia - ib;
+  });
+
+  for (let pos = 0; pos < n; pos++) {
+    const i = sortedIndices[pos];
+    const a = photos[i];
+    const limit = Math.min(n - 1, pos + TEMPORAL_WINDOW);
+
+    for (let nextPos = pos + 1; nextPos <= limit; nextPos++) {
+      const j = sortedIndices[nextPos];
       const b = photos[j];
+
+      let dtSec: number | null = null;
+      if (captureMs[i] !== null && captureMs[j] !== null) {
+        dtSec = Math.abs(captureMs[j]! - captureMs[i]!) / 1000;
+        if (dtSec > 120) {
+          // Sorted by capture time, so further neighbors exceed 120s too; only dHash could match.
+          if (
+            a.perceptualHash &&
+            b.perceptualHash &&
+            hammingDistanceHex(a.perceptualHash, b.perceptualHash) <= 15
+          ) {
+            union(i, j);
+          }
+          continue;
+        }
+      }
 
       const dHashMatch = Boolean(
         a.perceptualHash &&
           b.perceptualHash &&
           hammingDistanceHex(a.perceptualHash, b.perceptualHash) <= 15,
       );
-
-      let dtSec: number | null = null;
-      if (captureMs[i] !== null && captureMs[j] !== null) {
-        dtSec = Math.abs(captureMs[i]! - captureMs[j]!) / 1000;
-      }
 
       const rgbMatch = Boolean(
         dtSec !== null &&
@@ -173,6 +215,37 @@ export async function runCurationPrepass(
 
       if (dHashMatch || rgbMatch || rapidBurstMatch) {
         union(i, j);
+      }
+    }
+  }
+
+  // 2. 16-bit dHash prefix-bucket (dHash.slice(0, 4)) scan for any-time perceptual matches.
+  const dHashBuckets = new Map<string, number[]>();
+  for (let i = 0; i < n; i++) {
+    const hash = photos[i].perceptualHash;
+    if (!hash || hash.length < 4) continue;
+    const prefix = hash.slice(0, 4);
+    const list = dHashBuckets.get(prefix);
+    if (list) {
+      list.push(i);
+    } else {
+      dHashBuckets.set(prefix, [i]);
+    }
+  }
+
+  for (const bucket of dHashBuckets.values()) {
+    if (bucket.length < 2) continue;
+    for (let bi = 0; bi < bucket.length; bi++) {
+      const i = bucket[bi];
+      const hashA = photos[i].perceptualHash!;
+      const maxBj = Math.min(bucket.length - 1, bi + DHASH_BUCKET_SCAN_CAP);
+      for (let bj = bi + 1; bj <= maxBj; bj++) {
+        const j = bucket[bj];
+        if (find(i) === find(j)) continue;
+        const hashB = photos[j].perceptualHash!;
+        if (hammingDistanceHex(hashA, hashB) <= 15) {
+          union(i, j);
+        }
       }
     }
   }

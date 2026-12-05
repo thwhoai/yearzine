@@ -63,6 +63,7 @@ export function SpreadRenderer({
       <div
         className={`yz-spread yz-theme-${spread.chapterColor}`}
         data-trim={issue.trim}
+        data-film={issue.filmStock ?? "portra_50"}
         data-spread-capture="true"
       >
         {renderSpreadBody()}

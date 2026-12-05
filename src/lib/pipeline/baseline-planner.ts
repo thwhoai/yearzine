@@ -23,7 +23,7 @@ export async function buildBaselineIssueBundle(
   options: BuildBaselineOptions = {},
 ): Promise<IssueBundle> {
   const density: DensityPreset = options.density ?? "editorial";
-  const trim: PrintTrim = options.trim ?? "a4";
+  const trim: PrintTrim = options.trim ?? "a5";
 
   if (session.photos.length === 0) {
     throw new Error("Cannot build an issue bundle from an empty photo session.");
@@ -71,6 +71,7 @@ export async function buildBaselineIssueBundle(
         appliedFixes: [],
       },
       pipelineMode: "deterministic_fallback",
+      geminiWarning: null,
     },
   });
 

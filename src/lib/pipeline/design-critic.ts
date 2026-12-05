@@ -1,6 +1,11 @@
 import { z } from "zod";
 
-import { callGeminiJson, isGeminiConfigured } from "@/lib/gemini";
+import {
+  callGeminiJson,
+  classifyGeminiError,
+  GeminiApiError,
+  isGeminiConfigured,
+} from "@/lib/gemini";
 import { captureSpreadScreenshot, getLocalServerOrigin } from "@/lib/pdf";
 import {
   chapterColorSchema,
@@ -21,6 +26,7 @@ export interface DesignCriticOutput {
   issuePlan: IssuePlan;
   critic: CriticProof;
   usedGemini: boolean;
+  geminiWarning: string | null;
 }
 
 const geminiCriticResponseSchema = z.object({
@@ -118,55 +124,32 @@ function applyDeterministicCriticFix(target: SpreadPlan): {
     updated = { ...updated, note: tightened };
   }
 
-  // 3. Fallback concrete refinement if neither trigger fired.
-  if (appliedFixes.length === 0) {
-    if (updated.vibeTags.length === 0) {
-      findings.push(
-        "Right-hand editorial column lacked concise mood descriptors.",
-      );
-      appliedFixes.push(
-        'Added grounded descriptors ("Unhurried", "Archival paper") to anchor the spread rhythm.',
-      );
-      updated = {
-        ...updated,
-        vibeTags: ["Unhurried", "Archival paper"],
-      };
-    } else if (updated.note) {
-      findings.push(
-        "Spread prose cadence checked against 70/30 cross-spine margin and typography contrast.",
-      );
-      appliedFixes.push(
-        "Locked roman Newsreader headline scale and confirmed >= 12px mono metadata contrast.",
-      );
-    } else {
-      findings.push(
-        "Spread checked for open paper breathing room and plate alignment.",
-      );
-      appliedFixes.push(
-        "Confirmed single-line metadata alignment and non-overlapping folio clearance.",
-      );
-    }
+  const didMutate = JSON.stringify(updated) !== JSON.stringify(target);
+  if (!didMutate) {
+    findings.push(
+      "Checked headline hierarchy, non-overlapping metadata, and open paper margins.",
+    );
   }
 
   return {
     updated,
     findings,
     appliedFixes,
-    scoreBefore: 8.8,
-    scoreAfter: 9.4,
+    scoreBefore: didMutate ? 8.8 : 9.2,
+    scoreAfter: didMutate ? 9.4 : 9.2,
   };
 }
 
 /**
  * Agent 4: Fresh-Context Design Critic — captures a real spread PNG, evaluates it
- * strictly from the rendered image + DirectionContract, applies 1 concrete fix,
+ * strictly from the rendered image + DirectionContract, applies 1 concrete fix when needed,
  * and captures an after PNG for side-by-side proof.
  */
 export async function runDesignCritic(
   session: SessionRecord,
   draftPlan: IssuePlan,
   decisionsBase: Omit<EditorialDecisions, "critic">,
-  options: { apiKeyOverride?: string } = {},
+  options: { apiKeyOverride?: string; skipIfWarning?: boolean } = {},
 ): Promise<DesignCriticOutput> {
   const targetSpread = pickTargetSpread(draftPlan.spreads);
   const targetSpreadId = targetSpread.id;
@@ -212,8 +195,13 @@ export async function runDesignCritic(
   let findings: string[] = [];
   let appliedFixes: string[] = [];
   let usedGemini = false;
+  let geminiWarning: string | null = null;
 
-  if (beforePng && isGeminiConfigured(options.apiKeyOverride)) {
+  if (
+    beforePng &&
+    !options.skipIfWarning &&
+    isGeminiConfigured(options.apiKeyOverride)
+  ) {
     const systemInstruction = `You are Agent 4 (Fresh-Context Print Design Critic) for Yearzine.
 Evaluate the rendered 2-page spread screenshot strictly as a print art director (Popeye / Apartamento benchmark).
 Check: typography scale contrast, spine/gutter overlap, text clipping, caption length, and paper breathing room.
@@ -268,8 +256,13 @@ Apply ONE concrete, non-destructive typographic or stock fix in patch (natural T
           ...(criticRes.patch.duotone ? { duotone: criticRes.patch.duotone } : {}),
         };
       }
-    } catch {
+    } catch (err) {
       usedGemini = false;
+      const classified =
+        err instanceof GeminiApiError ? err : classifyGeminiError(err);
+      if (classified.kind === "auth" || classified.kind === "quota") {
+        geminiWarning = classified.message;
+      }
     }
   }
 
@@ -282,6 +275,8 @@ Apply ONE concrete, non-destructive typographic or stock fix in patch (natural T
     scoreAfter = fallbackAudit.scoreAfter;
   }
 
+  const iterated = JSON.stringify(updatedSpread) !== JSON.stringify(targetSpread);
+
   const revisedSpreads = draftPlan.spreads.map((sp) =>
     sp.id === targetSpreadId ? updatedSpread : sp,
   );
@@ -290,7 +285,6 @@ Apply ONE concrete, non-destructive typographic or stock fix in patch (natural T
     spreads: revisedSpreads,
   };
 
-  // Save revised plan so after-capture reflects the applied fix.
   await saveSessionRecord({
     ...session,
     bundle: {
@@ -301,18 +295,29 @@ Apply ONE concrete, non-destructive typographic or stock fix in patch (natural T
 
   let afterScreenshotUrl: string | null = null;
   if (beforePng) {
-    const afterPng = await tryCaptureSpreadPng(session.sessionId, targetSpreadId);
-    if (afterPng) {
+    if (iterated) {
+      const afterPng = await tryCaptureSpreadPng(
+        session.sessionId,
+        targetSpreadId,
+      );
+      if (afterPng) {
+        afterScreenshotUrl = await writeCriticScreenshot(
+          session.sessionId,
+          "after",
+          afterPng,
+        );
+      }
+    } else {
       afterScreenshotUrl = await writeCriticScreenshot(
         session.sessionId,
         "after",
-        afterPng,
+        beforePng,
       );
     }
   }
 
   const critic: CriticProof = {
-    iterated: true,
+    iterated,
     targetSpreadId,
     scoreBefore,
     scoreAfter,
@@ -326,5 +331,6 @@ Apply ONE concrete, non-destructive typographic or stock fix in patch (natural T
     issuePlan: revisedPlan,
     critic,
     usedGemini,
+    geminiWarning,
   };
 }

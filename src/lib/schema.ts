@@ -50,6 +50,8 @@ export const photoAssetSchema = z.object({
   clarityScore: z.number().min(0).max(100).optional(),
   /** Deterministic mean luma (0..255). */
   meanLuma: z.number().min(0).max(255).optional(),
+  /** True when EXIF or Picker metadata identifies an Apple iPhone frame. */
+  isIphone: z.boolean().default(false),
 });
 
 export const photoThemeSchema = z.enum([
@@ -111,7 +113,16 @@ export const duotonePresetSchema = z.enum([
 export const densityPresetSchema = z.enum(["loud", "editorial", "quiet"]);
 
 /** Physical trim size of the exported print PDF. */
-export const printTrimSchema = z.enum(["a4", "us_magazine"]);
+export const printTrimSchema = z.enum(["a5", "a4", "us_magazine"]);
+
+export function formatPrintTrim(trim: PrintTrim): string {
+  if (trim === "a5") return "A5";
+  if (trim === "us_magazine") return "US Mag";
+  return "A4";
+}
+
+/** Optional 50% Kodak Portra 400 grade applied to iPhone color frames. */
+export const filmStockSchema = z.enum(["portra_50", "off"]);
 
 export const wrappedVariantSchema = z.enum([
   "food_grid",
@@ -174,6 +185,7 @@ export const editorialDecisionsSchema = z.object({
   heroSelections: z.array(heroSelectionSchema),
   critic: criticProofSchema,
   pipelineMode: z.enum(["gemini", "deterministic_fallback"]),
+  geminiWarning: z.string().nullable().optional(),
 });
 
 /** The full print-ready issue plan. */
@@ -184,6 +196,7 @@ export const issuePlanSchema = z.object({
   year: z.number().int().min(1900).max(2100),
   trim: printTrimSchema,
   density: densityPresetSchema,
+  filmStock: filmStockSchema.default("portra_50"),
   direction: directionContractSchema,
   spreads: z.array(spreadPlanSchema).min(1),
 });
@@ -205,6 +218,7 @@ export type ChapterColor = z.infer<typeof chapterColorSchema>;
 export type DuotonePreset = z.infer<typeof duotonePresetSchema>;
 export type DensityPreset = z.infer<typeof densityPresetSchema>;
 export type PrintTrim = z.infer<typeof printTrimSchema>;
+export type FilmStock = z.infer<typeof filmStockSchema>;
 export type WrappedVariant = z.infer<typeof wrappedVariantSchema>;
 export type DirectionContract = z.infer<typeof directionContractSchema>;
 export type SpreadPlan = z.infer<typeof spreadPlanSchema>;

@@ -9,20 +9,17 @@ import {
   formatSpreadFolio,
   getSpreadLabel,
 } from "@/components/FlatPlanWall";
-import {
-  GeminiKeyModal,
-  readStoredGeminiKey,
-} from "@/components/GeminiKeyModal";
 import { GooglePhotosPickerModal } from "@/components/GooglePhotosPickerModal";
 import { SpreadRenderer } from "@/components/templates/SpreadRenderer";
 import type { SpreadUpdatePatch } from "@/components/templates/types";
-import type {
-  DensityPreset,
-  IssueBundle,
-  PhotoAsset,
-  PipelineStage,
-  PipelineStreamEvent,
-  PrintTrim,
+import {
+  formatPrintTrim,
+  type DensityPreset,
+  type IssueBundle,
+  type PhotoAsset,
+  type PipelineStage,
+  type PipelineStreamEvent,
+  type PrintTrim,
 } from "@/lib/schema";
 
 const CONTACT_SHEET_FRAMES = [
@@ -38,7 +35,11 @@ const CONTACT_SHEET_FRAMES = [
   { src: "/demo-photos/34.jpg", date: "08 Nov", city: "Taipei" },
 ] as const;
 
-const UPLOAD_BATCH_SIZE = 5;
+const MAX_LOCAL_PHOTOS = 1000;
+const UPLOAD_BATCH_SIZE = 10;
+const UPLOAD_CONCURRENCY = 3;
+const ACTIVE_SESSION_STORAGE_KEY = "yearzine_active_session_id";
+const ACTIVE_SPREAD_STORAGE_KEY = "yearzine_active_spread_index";
 
 const DENSITY_OPTIONS: { value: DensityPreset; label: string }[] = [
   { value: "loud", label: "Loud" },
@@ -47,8 +48,8 @@ const DENSITY_OPTIONS: { value: DensityPreset; label: string }[] = [
 ];
 
 const TRIM_OPTIONS: { value: PrintTrim; label: string }[] = [
+  { value: "a5", label: "A5" },
   { value: "a4", label: "A4" },
-  { value: "us_magazine", label: "US Mag" },
 ];
 
 type ActiveStageKey = Exclude<PipelineStage, "complete">;
@@ -84,50 +85,145 @@ function isImageFile(file: File): boolean {
   return /\.(jpe?g|png|webp|heic|heif|avif)$/i.test(file.name);
 }
 
+function saveActiveSessionMeta(sessionId: string | null, spreadIdx = 0) {
+  if (typeof window === "undefined") return;
+  try {
+    if (sessionId) {
+      window.sessionStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, sessionId);
+      window.sessionStorage.setItem(
+        ACTIVE_SPREAD_STORAGE_KEY,
+        String(spreadIdx)
+      );
+    } else {
+      window.sessionStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+      window.sessionStorage.removeItem(ACTIVE_SPREAD_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 /**
- * Main Yearzine studio: Intake Desk (demo archive, local camera roll, Google Photos),
- * 4-stage NDJSON curation progress, Editorial Decisions drawer, Gemini key modal,
- * and Active Magazine Studio (Book view with inline editing + Flat-plan Wall).
+ * Main Yearzine studio: Intake Desk (demo archive, local camera roll up to 1,000,
+ * Google Photos up to 1,000), 4-stage NDJSON curation progress with cancel,
+ * server-persisted inline editing + trim, Editorial Decisions drawer, and
+ * 300-DPI full-bleed PDF export.
  */
 export function StudioApp() {
   const [bundle, setBundle] = useState<IssueBundle | null>(null);
   const [viewMode, setViewMode] = useState<"book" | "flatplan">("book");
   const [activeSpreadIndex, setActiveSpreadIndex] = useState(0);
   const [density, setDensity] = useState<DensityPreset>("editorial");
-  const [trim, setTrim] = useState<PrintTrim>("a4");
+  const [pendingDensity, setPendingDensity] = useState<DensityPreset | null>(
+    null
+  );
+  const [trim, setTrim] = useState<PrintTrim>("a5");
+  const [hasUserEdits, setHasUserEdits] = useState(false);
+
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
+  const [pdfBusyMessage, setPdfBusyMessage] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<{
+    uploaded: number;
+    total: number;
+  } | null>(null);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [pipelineStages, setPipelineStages] = useState<StageStateMap | null>(
     null
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [pdfErrorMessage, setPdfErrorMessage] = useState<string | null>(null);
+
   const [isDragging, setIsDragging] = useState(false);
   const [googleModalOpen, setGoogleModalOpen] = useState(false);
   const [decisionsOpen, setDecisionsOpen] = useState(false);
-  const [geminiModalOpen, setGeminiModalOpen] = useState(false);
   const [serverGeminiConfigured, setServerGeminiConfigured] = useState(false);
-  const [browserGeminiKey, setBrowserGeminiKey] = useState("");
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
+  const pipelineAbortRef = useRef<AbortController | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const [retryTarget, setRetryTarget] = useState<
+    | { kind: "demo" }
+    | {
+        kind: "generate";
+        sessionId: string;
+        density: DensityPreset;
+        trim: PrintTrim;
+      }
+    | null
+  >(null);
 
+  const isBusy = Boolean(busyMessage) || Boolean(pdfBusyMessage);
+
+  // Restore server-persisted session bundle (and inline edits) on reload + check Gemini status.
   useEffect(() => {
     let cancelled = false;
+
+    try {
+      window.localStorage.removeItem("yearzine_gemini_api_key");
+    } catch {
+      // ignore storage errors
+    }
+
     fetch("/api/gemini/status")
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { configured?: boolean } | null) => {
         if (cancelled) return;
-        setBrowserGeminiKey(readStoredGeminiKey());
         if (data) setServerGeminiConfigured(Boolean(data.configured));
       })
       .catch(() => {
-        if (!cancelled) {
-          setBrowserGeminiKey(readStoredGeminiKey());
-        }
+        // ignore status check errors
       });
+
+    let savedSessionId = "";
+    let savedSpreadIdx = 0;
+    try {
+      savedSessionId =
+        window.sessionStorage.getItem(ACTIVE_SESSION_STORAGE_KEY) ?? "";
+      const rawIdx = window.sessionStorage.getItem(ACTIVE_SPREAD_STORAGE_KEY);
+      if (rawIdx) savedSpreadIdx = Math.max(0, Number.parseInt(rawIdx, 10) || 0);
+    } catch {
+      savedSessionId = "";
+    }
+
+    if (savedSessionId) {
+      fetch(`/api/sessions/${encodeURIComponent(savedSessionId)}/bundle`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((restored: IssueBundle | null) => {
+          if (cancelled) return;
+          if (restored?.issuePlan) {
+            setBundle(restored);
+            setDensity(restored.issuePlan.density);
+            setTrim(restored.issuePlan.trim);
+            setActiveSpreadIndex(
+              Math.min(
+                savedSpreadIdx,
+                Math.max(0, restored.issuePlan.spreads.length - 1)
+              )
+            );
+          } else {
+            saveActiveSessionMeta(null);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) saveActiveSessionMeta(null);
+        });
+    }
+
     return () => {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (bundle) {
+      saveActiveSessionMeta(bundle.sessionId, activeSpreadIndex);
+    }
+  }, [bundle, activeSpreadIndex]);
 
   const photosById = useMemo<Record<string, PhotoAsset>>(() => {
     if (!bundle) return {};
@@ -142,24 +238,23 @@ export function StudioApp() {
     async (
       sessionId: string,
       nextDensity: DensityPreset,
-      nextTrim: PrintTrim,
-      explicitApiKey?: string
+      nextTrim: PrintTrim
     ): Promise<IssueBundle> => {
-      const apiKey =
-        explicitApiKey !== undefined ? explicitApiKey : readStoredGeminiKey();
+      pipelineAbortRef.current?.abort();
+      const controller = new AbortController();
+      pipelineAbortRef.current = controller;
+
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
         Accept: "application/x-ndjson",
       };
-      if (apiKey) {
-        headers["x-gemini-api-key"] = apiKey;
-      }
 
       setPipelineStages(createIdleStages());
 
       const res = await fetch("/api/issues/generate?stream=1", {
         method: "POST",
         headers,
+        signal: controller.signal,
         body: JSON.stringify({
           sessionId,
           density: nextDensity,
@@ -237,8 +332,66 @@ export function StudioApp() {
     []
   );
 
+  const handleRecurateForSession = useCallback(
+    async (
+      sessionId: string,
+      overrideDensity?: DensityPreset,
+      overrideTrim?: PrintTrim
+    ) => {
+      const targetDensity = overrideDensity ?? density;
+      const targetTrim = overrideTrim ?? trim;
+      setRetryTarget({
+        kind: "generate",
+        sessionId,
+        density: targetDensity,
+        trim: targetTrim,
+      });
+      setErrorMessage(null);
+      setPdfErrorMessage(null);
+      setBusyMessage("Re-curating archive...");
+      try {
+        fetch("/api/gemini/status")
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data: { configured?: boolean } | null) => {
+            if (data) setServerGeminiConfigured(Boolean(data.configured));
+          })
+          .catch(() => {
+            // ignore status refresh failure
+          });
+        const generated = await generateIssueForSession(
+          sessionId,
+          targetDensity,
+          targetTrim
+        );
+        setBundle(generated);
+        setDensity(generated.issuePlan.density);
+        setTrim(generated.issuePlan.trim);
+        setHasUserEdits(false);
+        setActiveSpreadIndex((prev) =>
+          Math.min(prev, Math.max(0, generated.issuePlan.spreads.length - 1))
+        );
+        saveActiveSessionMeta(generated.sessionId, 0);
+      } catch (err) {
+        if ((err as Error)?.name !== "AbortError") {
+          setErrorMessage(
+            err instanceof Error ? err.message : "Could not re-curate archive."
+          );
+        }
+      } finally {
+        pipelineAbortRef.current = null;
+        setPendingDensity(null);
+        setBusyMessage(null);
+        setPipelineStages(null);
+      }
+    },
+    [density, generateIssueForSession, trim]
+  );
+
   const handleGenerateDemo = useCallback(async () => {
+    setRetryTarget({ kind: "demo" });
     setErrorMessage(null);
+    setPdfErrorMessage(null);
+    setUploadNotice(null);
     setBusyMessage("Initializing 2026 Demo Issue (36 photos)...");
     try {
       const initRes = await fetch("/api/demo/init", { method: "POST" });
@@ -248,13 +401,20 @@ export function StudioApp() {
       const { sessionId } = (await initRes.json()) as { sessionId: string };
       const generated = await generateIssueForSession(sessionId, density, trim);
       setBundle(generated);
+      setDensity(generated.issuePlan.density);
+      setTrim(generated.issuePlan.trim);
+      setHasUserEdits(false);
       setActiveSpreadIndex(0);
       setViewMode("book");
+      saveActiveSessionMeta(generated.sessionId, 0);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Could not load demo issue."
-      );
+      if ((err as Error)?.name !== "AbortError") {
+        setErrorMessage(
+          err instanceof Error ? err.message : "Could not load demo issue."
+        );
+      }
     } finally {
+      pipelineAbortRef.current = null;
       setBusyMessage(null);
       setPipelineStages(null);
     }
@@ -262,17 +422,38 @@ export function StudioApp() {
 
   const handleUploadFiles = useCallback(
     async (fileList: FileList | File[]) => {
-      const imageFiles = Array.from(fileList).filter(isImageFile);
-      if (imageFiles.length === 0) {
-        setErrorMessage("No supported image files found in selection.");
+      if (isBusy) return;
+      const allFiles = Array.from(fileList);
+      const allImages = allFiles.filter(isImageFile);
+      const nonImageSkipped = allFiles.length - allImages.length;
+
+      if (allImages.length === 0) {
+        setErrorMessage(
+          "No supported image files found. Accepted formats: JPEG, PNG, WebP, AVIF."
+        );
         return;
       }
 
+      const cappedLocally = allImages.length > MAX_LOCAL_PHOTOS;
+      const imageFiles = allImages.slice(0, MAX_LOCAL_PHOTOS);
+
+      uploadAbortRef.current?.abort();
+      const controller = new AbortController();
+      uploadAbortRef.current = controller;
+
       setErrorMessage(null);
+      setUploadNotice(null);
+      setUploadProgress({ uploaded: 0, total: imageFiles.length });
       setBusyMessage(`Creating session for ${imageFiles.length} photos...`);
 
+      let serverSkippedCount = 0;
+      let serverCapped = false;
+
       try {
-        const sessionRes = await fetch("/api/sessions", { method: "POST" });
+        const sessionRes = await fetch("/api/sessions", {
+          method: "POST",
+          signal: controller.signal,
+        });
         if (!sessionRes.ok) {
           throw new Error(
             `Could not create upload session (${sessionRes.status})`
@@ -280,148 +461,257 @@ export function StudioApp() {
         }
         const { sessionId } = (await sessionRes.json()) as { sessionId: string };
 
+        const batches: File[][] = [];
         for (let i = 0; i < imageFiles.length; i += UPLOAD_BATCH_SIZE) {
-          const batch = imageFiles.slice(i, i + UPLOAD_BATCH_SIZE);
-          const uploadedCount = Math.min(i + batch.length, imageFiles.length);
-          setBusyMessage(
-            `Ingesting photos (${uploadedCount} of ${imageFiles.length})...`
-          );
-
-          const formData = new FormData();
-          for (const file of batch) {
-            formData.append("files", file);
-          }
-
-          const uploadRes = await fetch(
-            `/api/sessions/${encodeURIComponent(sessionId)}/photos`,
-            {
-              method: "POST",
-              body: formData,
-            }
-          );
-          if (!uploadRes.ok) {
-            throw new Error(`Photo batch upload failed (${uploadRes.status})`);
-          }
+          batches.push(imageFiles.slice(i, i + UPLOAD_BATCH_SIZE));
         }
 
+        let nextBatchIdx = 0;
+        let uploadedCount = 0;
+
+        const uploadWorker = async () => {
+          while (true) {
+            if (controller.signal.aborted) return;
+            const myIdx = nextBatchIdx++;
+            if (myIdx >= batches.length) return;
+            const batch = batches[myIdx];
+
+            const formData = new FormData();
+            for (const file of batch) {
+              formData.append("files", file);
+            }
+
+            const uploadRes = await fetch(
+              `/api/sessions/${encodeURIComponent(sessionId)}/photos`,
+              {
+                method: "POST",
+                body: formData,
+                signal: controller.signal,
+              }
+            );
+
+            const uploadPayload = (await uploadRes.json().catch(() => null)) as {
+              error?: string;
+              skipped?: { fileName: string; reason: string }[];
+              cappedAtMax?: boolean;
+            } | null;
+
+            if (!uploadRes.ok) {
+              throw new Error(
+                uploadPayload?.error ||
+                  `Photo batch upload failed (${uploadRes.status})`
+              );
+            }
+
+            if (uploadPayload?.skipped?.length) {
+              serverSkippedCount += uploadPayload.skipped.length;
+            }
+            if (uploadPayload?.cappedAtMax) {
+              serverCapped = true;
+            }
+
+            uploadedCount += batch.length;
+            setBusyMessage(
+              `Uploaded ${uploadedCount} / ${imageFiles.length} frames...`
+            );
+            setUploadProgress({
+              uploaded: uploadedCount,
+              total: imageFiles.length,
+            });
+          }
+        };
+
+        const workers = Array.from(
+          { length: Math.min(UPLOAD_CONCURRENCY, batches.length) },
+          () => uploadWorker()
+        );
+        await Promise.all(workers);
+
+        if (controller.signal.aborted) return;
+
+        const notices: string[] = [];
+        if (nonImageSkipped > 0) {
+          notices.push(`${nonImageSkipped} non-image file(s) ignored`);
+        }
+        if (serverSkippedCount > 0) {
+          notices.push(`${serverSkippedCount} unreadable image(s) skipped`);
+        }
+        if (cappedLocally || serverCapped) {
+          notices.push(`capped at ${MAX_LOCAL_PHOTOS} photos`);
+        }
+        if (notices.length > 0) {
+          setUploadNotice(`Upload summary: ${notices.join(" · ")}.`);
+        }
+
+        setUploadProgress(null);
         setBusyMessage("Starting editorial pipeline...");
+        setRetryTarget({ kind: "generate", sessionId, density, trim });
         const generated = await generateIssueForSession(sessionId, density, trim);
         setBundle(generated);
+        setDensity(generated.issuePlan.density);
+        setTrim(generated.issuePlan.trim);
+        setHasUserEdits(false);
         setActiveSpreadIndex(0);
         setViewMode("book");
+        saveActiveSessionMeta(generated.sessionId, 0);
       } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : "Upload failed.");
+        if ((err as Error)?.name === "AbortError") {
+          setUploadNotice("Local upload cancelled.");
+        } else {
+          setErrorMessage(err instanceof Error ? err.message : "Upload failed.");
+        }
       } finally {
+        uploadAbortRef.current = null;
+        pipelineAbortRef.current = null;
+        setUploadProgress(null);
         setBusyMessage(null);
         setPipelineStages(null);
       }
     },
-    [density, generateIssueForSession, trim]
+    [density, generateIssueForSession, isBusy, trim]
   );
 
   const handleGoogleImported = useCallback(
     async (sessionId: string) => {
       setGoogleModalOpen(false);
-      setErrorMessage(null);
-      setBusyMessage("Composing Google Photos selection...");
-      try {
-        const generated = await generateIssueForSession(sessionId, density, trim);
-        setBundle(generated);
-        setActiveSpreadIndex(0);
-        setViewMode("book");
-      } catch (err) {
-        setErrorMessage(
-          err instanceof Error
-            ? err.message
-            : "Could not compose Google Photos issue."
-        );
-      } finally {
-        setBusyMessage(null);
-        setPipelineStages(null);
-      }
+      await handleRecurateForSession(sessionId);
     },
-    [density, generateIssueForSession, trim]
+    [handleRecurateForSession]
   );
 
+  const confirmDiscardEditsIfNeeded = useCallback((): boolean => {
+    if (!hasUserEdits) return true;
+    return window.confirm(
+      "You have inline text edits in this issue. Discard them and continue?"
+    );
+  }, [hasUserEdits]);
+
   const handleRecurate = useCallback(
-    async (overrideKey?: string) => {
-      if (!bundle) return;
-      setErrorMessage(null);
-      setBusyMessage("Re-curating current archive...");
-      try {
-        const generated = await generateIssueForSession(
-          bundle.sessionId,
-          density,
-          trim,
-          overrideKey
-        );
-        setBundle(generated);
-        setActiveSpreadIndex((prev) =>
-          Math.min(prev, Math.max(0, generated.issuePlan.spreads.length - 1))
-        );
-      } catch (err) {
-        setErrorMessage(
-          err instanceof Error ? err.message : "Could not re-curate archive."
-        );
-      } finally {
-        setBusyMessage(null);
-        setPipelineStages(null);
-      }
+    async (skipConfirm = false) => {
+      if (!bundle || isBusy) return;
+      if (!skipConfirm && !confirmDiscardEditsIfNeeded()) return;
+      await handleRecurateForSession(bundle.sessionId);
     },
-    [bundle, density, generateIssueForSession, trim]
+    [bundle, confirmDiscardEditsIfNeeded, handleRecurateForSession, isBusy]
   );
 
   const handleChangeDensity = useCallback(
     async (nextDensity: DensityPreset) => {
+      if (isBusy) return;
+      if (bundle && nextDensity === bundle.issuePlan.density) return;
+      if (bundle && !confirmDiscardEditsIfNeeded()) return;
+
       setDensity(nextDensity);
       if (!bundle) return;
-      setErrorMessage(null);
-      setBusyMessage(`Applying ${nextDensity} pacing...`);
-      try {
-        const generated = await generateIssueForSession(
-          bundle.sessionId,
-          nextDensity,
-          trim
-        );
-        setBundle(generated);
-        setActiveSpreadIndex((prev) =>
-          Math.min(prev, Math.max(0, generated.issuePlan.spreads.length - 1))
-        );
-      } catch (err) {
-        setErrorMessage(
-          err instanceof Error ? err.message : "Could not switch density."
-        );
-      } finally {
-        setBusyMessage(null);
-        setPipelineStages(null);
-      }
+
+      setPendingDensity(nextDensity);
+      await handleRecurateForSession(bundle.sessionId, nextDensity, trim);
     },
-    [bundle, generateIssueForSession, trim]
+    [bundle, confirmDiscardEditsIfNeeded, handleRecurateForSession, isBusy, trim]
   );
 
-  const handleChangeTrim = useCallback((nextTrim: PrintTrim) => {
-    setTrim(nextTrim);
-    setBundle((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        issuePlan: {
-          ...prev.issuePlan,
-          trim: nextTrim,
-        },
+  const handleRetryLast = useCallback(() => {
+    if (!retryTarget) return;
+    if (retryTarget.kind === "demo") {
+      void handleGenerateDemo();
+    } else {
+      void handleRecurateForSession(
+        retryTarget.sessionId,
+        retryTarget.density,
+        retryTarget.trim
+      );
+    }
+  }, [handleGenerateDemo, handleRecurateForSession, retryTarget]);
+
+  const persistBundlePatch = useCallback(
+    async (
+      sessionId: string,
+      payload: {
+        issuePlan?: IssueBundle["issuePlan"];
+        spreadId?: string;
+        patch?: SpreadUpdatePatch;
+        trim?: PrintTrim;
+      }
+    ) => {
+      try {
+        const res = await fetch(
+          `/api/sessions/${encodeURIComponent(sessionId)}/bundle`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          }
+        );
+        if (!res.ok) {
+          const errBody = (await res.json().catch(() => null)) as {
+            error?: string;
+          } | null;
+          setErrorMessage(
+            errBody?.error ||
+              `Could not save changes to server (${res.status}).`
+          );
+        }
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error ? err.message : "Could not save edits."
+        );
+      }
+    },
+    []
+  );
+
+  const handleChangeTrim = useCallback(
+    (nextTrim: PrintTrim) => {
+      if (isBusy) return;
+      setTrim(nextTrim);
+      if (!bundle) return;
+      setBundle((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          issuePlan: {
+            ...prev.issuePlan,
+            trim: nextTrim,
+          },
+        };
+      });
+      void persistBundlePatch(bundle.sessionId, { trim: nextTrim });
+    },
+    [bundle, isBusy, persistBundlePatch]
+  );
+
+  const handleChangeFilmStock = useCallback(
+    (nextFilmStock: "portra_50" | "off") => {
+      if (isBusy || !bundle) return;
+      const nextPlan = {
+        ...bundle.issuePlan,
+        filmStock: nextFilmStock,
       };
-    });
-  }, []);
+      setBundle((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          issuePlan: nextPlan,
+        };
+      });
+      void persistBundlePatch(bundle.sessionId, { issuePlan: nextPlan });
+    },
+    [bundle, isBusy, persistBundlePatch]
+  );
 
   const handleUpdateSpread = useCallback(
     (spreadId: string, patch: SpreadUpdatePatch) => {
+      if (isBusy || !bundle) return;
+      setHasUserEdits(true);
       setBundle((prev) => {
         if (!prev) return prev;
         const nextSpreads = prev.issuePlan.spreads.map((spread) => {
           if (spread.id !== spreadId) return spread;
           return {
             ...spread,
-            ...(patch.headline !== undefined ? { headline: patch.headline } : {}),
+            ...(patch.headline !== undefined
+              ? { headline: patch.headline }
+              : {}),
             ...(patch.subheadline !== undefined
               ? { subheadline: patch.subheadline }
               : {}),
@@ -447,23 +737,86 @@ export function StudioApp() {
           },
         };
       });
+      void persistBundlePatch(bundle.sessionId, { spreadId, patch });
     },
-    []
+    [bundle, isBusy, persistBundlePatch]
   );
 
-  const handleResetArchive = useCallback(() => {
-    setBundle(null);
-    setViewMode("book");
-    setActiveSpreadIndex(0);
-    setDecisionsOpen(false);
-    setErrorMessage(null);
+  const handleExportPdf = useCallback(async () => {
+    if (!bundle || isBusy) return;
+    setPdfErrorMessage(null);
+    setPdfBusyMessage("Rendering 300-DPI PDF...");
+    try {
+      const exportTrim = bundle.issuePlan.trim;
+      const res = await fetch(
+        `/api/sessions/${encodeURIComponent(bundle.sessionId)}/pdf`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ bundle, trim: exportTrim }),
+        }
+      );
+
+      if (!res.ok) {
+        const errPayload = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw new Error(
+          errPayload?.error || `PDF export failed (${res.status})`
+        );
+      }
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `yearzine-${bundle.issuePlan.year}-${exportTrim}.pdf`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setPdfErrorMessage(
+        err instanceof Error ? err.message : "Could not render 300-DPI PDF."
+      );
+    } finally {
+      setPdfBusyMessage(null);
+    }
+  }, [bundle, isBusy]);
+
+  const handleCancelPipeline = useCallback(() => {
+    pipelineAbortRef.current?.abort();
+    pipelineAbortRef.current = null;
+    setPendingDensity(null);
     setBusyMessage(null);
     setPipelineStages(null);
   }, []);
 
+  const handleCancelUpload = useCallback(() => {
+    uploadAbortRef.current?.abort();
+    uploadAbortRef.current = null;
+    setUploadProgress(null);
+    setBusyMessage(null);
+  }, []);
+
+  const handleResetArchive = useCallback(() => {
+    if (isBusy) return;
+    if (!confirmDiscardEditsIfNeeded()) return;
+    saveActiveSessionMeta(null);
+    setBundle(null);
+    setHasUserEdits(false);
+    setViewMode("book");
+    setActiveSpreadIndex(0);
+    setDecisionsOpen(false);
+    setErrorMessage(null);
+    setPdfErrorMessage(null);
+    setBusyMessage(null);
+    setPipelineStages(null);
+  }, [confirmDiscardEditsIfNeeded, isBusy]);
+
   // Keyboard ArrowLeft / ArrowRight navigation in Book view
   useEffect(() => {
-    if (!bundle || viewMode !== "book" || decisionsOpen || geminiModalOpen) {
+    if (!bundle || viewMode !== "book" || decisionsOpen) {
       return;
     }
     const total = bundle.issuePlan.spreads.length;
@@ -490,18 +843,12 @@ export function StudioApp() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [bundle, viewMode, decisionsOpen, geminiModalOpen]);
+  }, [bundle, viewMode, decisionsOpen]);
 
   const folderAttrs: FolderInputProps = {
     webkitdirectory: "",
     directory: "",
   };
-
-  const geminiButtonLabel = browserGeminiKey
-    ? "Gemini 4 · Key set"
-    : serverGeminiConfigured
-      ? "Gemini 4 · Ready"
-      : "Gemini 4";
 
   // =========================================================================
   // INTAKE DESK
@@ -518,6 +865,7 @@ export function StudioApp() {
         }}
       >
         <header
+          className="yz-studio-bar"
           style={{
             height: "44px",
             minHeight: "44px",
@@ -540,14 +888,6 @@ export function StudioApp() {
             YEARZINE
           </span>
           <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
-            <button
-              type="button"
-              className="yz-btn"
-              onClick={() => setGeminiModalOpen(true)}
-              style={{ fontSize: "12px", padding: "5px 10px" }}
-            >
-              {geminiButtonLabel}
-            </button>
             <Link
               href="/lookbook"
               style={{
@@ -623,13 +963,15 @@ export function StudioApp() {
                 flexDirection: "column",
                 alignItems: "flex-end",
                 gap: "8px",
+                minHeight: "64px",
+                justifyContent: "flex-end",
               }}
             >
               <button
                 type="button"
                 className="yz-btn yz-btn-primary"
                 onClick={handleGenerateDemo}
-                disabled={Boolean(busyMessage)}
+                disabled={isBusy}
                 style={{
                   padding: "12px 20px",
                   fontSize: "14px",
@@ -638,7 +980,7 @@ export function StudioApp() {
               >
                 Generate 2026 Demo Issue (36 photos)
               </button>
-              {busyMessage && !pipelineStages && (
+              {busyMessage && !pipelineStages && !uploadProgress && (
                 <span
                   className="font-mono"
                   role="status"
@@ -654,22 +996,16 @@ export function StudioApp() {
             <PipelineProgressBar
               stages={pipelineStages}
               busyMessage={busyMessage}
+              onCancel={handleCancelPipeline}
             />
           )}
 
           {errorMessage && (
-            <div
-              role="alert"
-              style={{
-                padding: "10px 14px",
-                border: "1px solid #a8261a",
-                background: "#fdf2f0",
-                color: "#7a1910",
-                fontSize: "13px",
-              }}
-            >
-              {errorMessage}
-            </div>
+            <ErrorBanner
+              message={errorMessage}
+              onDismiss={() => setErrorMessage(null)}
+              onRetry={retryTarget ? handleRetryLast : undefined}
+            />
           )}
 
           {/* 35mm Contact-Sheet Proof Strip */}
@@ -776,12 +1112,13 @@ export function StudioApp() {
             <div
               onDragOver={(e) => {
                 e.preventDefault();
-                setIsDragging(true);
+                if (!isBusy) setIsDragging(true);
               }}
               onDragLeave={() => setIsDragging(false)}
               onDrop={(e) => {
                 e.preventDefault();
                 setIsDragging(false);
+                if (isBusy) return;
                 if (e.dataTransfer.files?.length) {
                   void handleUploadFiles(e.dataTransfer.files);
                 }
@@ -817,11 +1154,74 @@ export function StudioApp() {
                     lineHeight: 1.45,
                   }}
                 >
-                  Drop a batch of JPEGs or choose a local folder. EXIF dates,
-                  GPS coordinates, and burst duplicates are grouped on the
-                  desk.
+                  Drop up to 1,000 photos (JPEG, PNG, WebP, AVIF) or
+                  select a local folder. EXIF dates, GPS coordinates, and near-duplicate
+                  bursts are grouped automatically.
                 </p>
               </div>
+
+              {uploadProgress && (
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "6px",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      fontSize: "12px",
+                    }}
+                  >
+                    <span className="font-mono" style={{ color: "var(--studio-ink)" }}>
+                      Uploaded {uploadProgress.uploaded} / {uploadProgress.total} frames...
+                    </span>
+                    <button
+                      type="button"
+                      className="yz-btn"
+                      onClick={handleCancelUpload}
+                      style={{ fontSize: "12px", padding: "4px 9px" }}
+                    >
+                      Cancel upload
+                    </button>
+                  </div>
+                  <div
+                    style={{
+                      width: "100%",
+                      height: "4px",
+                      background: "#E6DFD0",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${Math.round(
+                          (uploadProgress.uploaded / uploadProgress.total) * 100
+                        )}%`,
+                        height: "100%",
+                        background: "#161513",
+                        transition: "width 140ms ease",
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {uploadNotice && !uploadProgress && (
+                <p
+                  className="font-mono"
+                  style={{
+                    margin: 0,
+                    fontSize: "12px",
+                    color: "var(--studio-muted)",
+                  }}
+                >
+                  {uploadNotice}
+                </p>
+              )}
 
               <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
                 <input
@@ -854,7 +1254,7 @@ export function StudioApp() {
                 <button
                   type="button"
                   className="yz-btn"
-                  disabled={Boolean(busyMessage)}
+                  disabled={isBusy}
                   onClick={() => fileInputRef.current?.click()}
                 >
                   Select photos
@@ -862,7 +1262,7 @@ export function StudioApp() {
                 <button
                   type="button"
                   className="yz-btn"
-                  disabled={Boolean(busyMessage)}
+                  disabled={isBusy}
                   onClick={() => folderInputRef.current?.click()}
                 >
                   Select folder
@@ -901,8 +1301,8 @@ export function StudioApp() {
                     lineHeight: 1.45,
                   }}
                 >
-                  Pick albums or individual frames directly through the Google
-                  Photos Picker API and import them into a fresh session.
+                  Pick albums or up to 1,000 frames directly through the Google
+                  Photos Picker API and compose them into a print issue.
                 </p>
               </div>
 
@@ -910,7 +1310,7 @@ export function StudioApp() {
                 <button
                   type="button"
                   className="yz-btn"
-                  disabled={Boolean(busyMessage)}
+                  disabled={isBusy}
                   onClick={() => setGoogleModalOpen(true)}
                 >
                   Connect Google Photos
@@ -927,16 +1327,6 @@ export function StudioApp() {
             void handleGoogleImported(sessionId);
           }}
         />
-
-        <GeminiKeyModal
-          open={geminiModalOpen}
-          hasActiveBundle={false}
-          onClose={() => setGeminiModalOpen(false)}
-          onSaved={(savedKey) => {
-            setBrowserGeminiKey(savedKey);
-            setGeminiModalOpen(false);
-          }}
-        />
       </div>
     );
   }
@@ -949,7 +1339,19 @@ export function StudioApp() {
   const safeIndex = Math.min(activeSpreadIndex, Math.max(0, spreads.length - 1));
   const activeSpread = spreads[safeIndex];
   const totalPages = spreads.length * 2;
-  const trimAspectRatio = issuePlan.trim === "us_magazine" ? 1.535 : 1.414;
+  const trimAspectRatio =
+    issuePlan.trim === "us_magazine"
+      ? 1.535
+      : issuePlan.trim === "a4"
+        ? 1.414
+        : 1.410;
+  const activeDensity = pendingDensity ?? issuePlan.density;
+
+  const showFallbackNotice =
+    Boolean(decisions.geminiWarning) ||
+    (!serverGeminiConfigured &&
+      decisions.pipelineMode === "deterministic_fallback" &&
+      bundle.sessionId !== "demo-2026");
 
   return (
     <div
@@ -963,27 +1365,25 @@ export function StudioApp() {
     >
       {/* Compact 44px #EFEAE0 Studio Bar */}
       <header
-        className="yz-no-print"
+        className="yz-no-print yz-studio-bar"
         style={{
-          height: "44px",
           minHeight: "44px",
           background: "var(--studio-bar)",
           borderBottom: "1px solid var(--studio-rule)",
-          padding: "0 16px",
+          padding: "4px 14px",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: "10px",
-          overflowX: "auto",
+          gap: "8px",
         }}
       >
         <div
           style={{
             display: "flex",
+            flexWrap: "wrap",
             alignItems: "center",
-            gap: "10px",
+            gap: "8px",
             minWidth: 0,
-            whiteSpace: "nowrap",
           }}
         >
           <span
@@ -1002,19 +1402,25 @@ export function StudioApp() {
           />
           <span
             className="font-mono"
-            style={{ fontSize: "12px", color: "var(--studio-muted)" }}
+            style={{
+              fontSize: "12px",
+              color: "var(--studio-muted)",
+              whiteSpace: "nowrap",
+            }}
           >
             {decisions.totalIngested} ingested · {decisions.totalKept} kept ·{" "}
-            {decisions.totalCut} cut · {totalPages} pages
+            {decisions.totalCut} cut · {totalPages}p
           </span>
         </div>
 
         <div
           style={{
             display: "flex",
+            flexWrap: "wrap",
             alignItems: "center",
-            gap: "8px",
-            flexShrink: 0,
+            gap: "5px",
+            minWidth: 0,
+            maxWidth: "100%",
           }}
         >
           {/* View toggle: Book | Flat-plan */}
@@ -1048,8 +1454,8 @@ export function StudioApp() {
                 key={opt.value}
                 type="button"
                 className="yz-seg-btn"
-                data-active={density === opt.value}
-                disabled={Boolean(busyMessage)}
+                data-active={activeDensity === opt.value}
+                disabled={isBusy}
                 onClick={() => {
                   void handleChangeDensity(opt.value);
                 }}
@@ -1067,6 +1473,7 @@ export function StudioApp() {
                 type="button"
                 className="yz-seg-btn"
                 data-active={issuePlan.trim === opt.value}
+                disabled={isBusy}
                 onClick={() => handleChangeTrim(opt.value)}
               >
                 {opt.label}
@@ -1074,30 +1481,63 @@ export function StudioApp() {
             ))}
           </div>
 
+          {/* Portra 400 (50% iPhone film grade) toggle: On | Off */}
+          <div
+            className="yz-seg-group"
+            role="group"
+            aria-label="Portra 400 film grade"
+            title="Applies a 50% Kodak Portra 400 color grade to iPhone frames"
+          >
+            <span
+              style={{
+                fontSize: "12px",
+                fontWeight: 500,
+                lineHeight: 1,
+                padding: "0.42rem 0.55rem",
+                color: "var(--studio-ink)",
+                borderRight: "1px solid var(--studio-rule)",
+                background: "var(--studio-bar)",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Portra 400
+            </span>
+            <button
+              type="button"
+              className="yz-seg-btn"
+              data-active={(issuePlan.filmStock ?? "portra_50") === "portra_50"}
+              disabled={isBusy}
+              onClick={() => handleChangeFilmStock("portra_50")}
+            >
+              On
+            </button>
+            <button
+              type="button"
+              className="yz-seg-btn"
+              data-active={issuePlan.filmStock === "off"}
+              disabled={isBusy}
+              onClick={() => handleChangeFilmStock("off")}
+            >
+              Off
+            </button>
+          </div>
+
           <button
             type="button"
             className="yz-btn"
-            style={{ padding: "5px 9px", fontSize: "12px" }}
+            aria-label="Editorial decisions"
+            style={{ padding: "5px 7px", fontSize: "12px", whiteSpace: "nowrap" }}
             onClick={() => setDecisionsOpen(true)}
           >
-            Editorial decisions ({decisions.totalCut} cut · Critic{" "}
+            Decisions ({decisions.totalCut} cut ·{" "}
             {decisions.critic.scoreAfter.toFixed(1)})
           </button>
 
           <button
             type="button"
             className="yz-btn"
-            style={{ padding: "5px 9px", fontSize: "12px" }}
-            onClick={() => setGeminiModalOpen(true)}
-          >
-            {geminiButtonLabel}
-          </button>
-
-          <button
-            type="button"
-            className="yz-btn"
-            style={{ padding: "5px 9px", fontSize: "12px" }}
-            disabled={Boolean(busyMessage)}
+            style={{ padding: "5px 8px", fontSize: "12px" }}
+            disabled={isBusy}
             onClick={() => {
               void handleRecurate();
             }}
@@ -1107,8 +1547,23 @@ export function StudioApp() {
 
           <button
             type="button"
+            className="yz-btn yz-btn-primary"
+            style={{ padding: "5px 10px", fontSize: "12px" }}
+            disabled={isBusy}
+            onClick={() => {
+              void handleExportPdf();
+            }}
+          >
+            {pdfBusyMessage
+              ? "Rendering 300-DPI PDF..."
+              : `Export ${formatPrintTrim(issuePlan.trim)} PDF`}
+          </button>
+
+          <button
+            type="button"
             className="yz-btn"
-            style={{ padding: "5px 9px", fontSize: "12px" }}
+            style={{ padding: "5px 8px", fontSize: "12px" }}
+            disabled={isBusy}
             onClick={handleResetArchive}
           >
             New archive
@@ -1129,22 +1584,127 @@ export function StudioApp() {
             stages={pipelineStages}
             busyMessage={busyMessage}
             compact
+            onCancel={handleCancelPipeline}
           />
         </div>
       )}
 
-      {errorMessage && (
+      {showFallbackNotice && !pipelineStages && (
         <div
+          className="yz-no-print"
+          style={{
+            padding: "7px 18px",
+            background: "#F6F3EC",
+            borderBottom: "1px solid var(--studio-rule)",
+            fontSize: "12px",
+            color: "#3D3932",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+          }}
+        >
+          <span>
+            {decisions.geminiWarning ||
+              "Timestamp-only preview — add GEMINI_API_KEY to .env and click Re-curate for Gemini 4 curation."}
+          </span>
+          <button
+            type="button"
+            className="yz-btn"
+            disabled={isBusy}
+            style={{ fontSize: "12px", padding: "4px 10px" }}
+            onClick={() => {
+              void handleRecurate();
+            }}
+          >
+            Re-curate
+          </button>
+        </div>
+      )}
+
+      {uploadNotice && !pipelineStages && (
+        <div
+          className="yz-no-print"
+          style={{
+            padding: "6px 18px",
+            background: "#F6F3EC",
+            borderBottom: "1px solid var(--studio-rule)",
+            fontSize: "12px",
+            color: "#575248",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
+          <span>{uploadNotice}</span>
+          <button
+            type="button"
+            className="yz-btn"
+            style={{ fontSize: "12px", padding: "3px 8px" }}
+            onClick={() => setUploadNotice(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {errorMessage && (
+        <div className="yz-no-print" style={{ padding: "8px 18px 0" }}>
+          <ErrorBanner
+            message={errorMessage}
+            onDismiss={() => setErrorMessage(null)}
+            onRetry={retryTarget ? handleRetryLast : undefined}
+          />
+        </div>
+      )}
+
+      {pdfErrorMessage && (
+        <div
+          className="yz-no-print"
           role="alert"
           style={{
             padding: "8px 18px",
-            borderBottom: "1px solid #a8261a",
-            background: "#fdf2f0",
-            color: "#7a1910",
+            borderBottom: "1px solid #A8261A",
+            background: "#FDF2F0",
+            color: "#7A1910",
             fontSize: "12px",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
           }}
         >
-          {errorMessage}
+          <span>{pdfErrorMessage}</span>
+          <div style={{ display: "flex", gap: "8px" }}>
+            <button
+              type="button"
+              className="yz-btn"
+              style={{ fontSize: "12px", padding: "4px 10px" }}
+              onClick={() => {
+                void handleExportPdf();
+              }}
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              className="yz-btn"
+              style={{ fontSize: "12px", padding: "4px 10px" }}
+              onClick={() => window.print()}
+            >
+              Print via browser
+            </button>
+            <button
+              type="button"
+              className="yz-btn"
+              style={{ fontSize: "12px", padding: "4px 10px" }}
+              onClick={() => setPdfErrorMessage(null)}
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 
@@ -1174,6 +1734,7 @@ export function StudioApp() {
         >
           {/* Open 2-page spread stage (~86% of viewport) */}
           <div
+            className="yz-book-stage"
             style={{
               flex: 1,
               width: "100%",
@@ -1186,7 +1747,7 @@ export function StudioApp() {
           >
             <button
               type="button"
-              className="yz-btn yz-no-print"
+              className="yz-btn yz-no-print yz-nav-arrow"
               aria-label="Previous spread"
               disabled={safeIndex === 0}
               onClick={() => setActiveSpreadIndex((prev) => Math.max(0, prev - 1))}
@@ -1196,6 +1757,7 @@ export function StudioApp() {
             </button>
 
             <div
+              className="yz-spread-frame"
               style={{
                 width: `min(1180px, 84vw, calc((100vh - 146px) * ${trimAspectRatio}))`,
               }}
@@ -1205,7 +1767,7 @@ export function StudioApp() {
                   issue={issuePlan}
                   spread={activeSpread}
                   photosById={photosById}
-                  editable={true}
+                  editable={!isBusy}
                   onUpdateSpread={handleUpdateSpread}
                 />
               )}
@@ -1213,7 +1775,7 @@ export function StudioApp() {
 
             <button
               type="button"
-              className="yz-btn yz-no-print"
+              className="yz-btn yz-no-print yz-nav-arrow"
               aria-label="Next spread"
               disabled={safeIndex >= spreads.length - 1}
               onClick={() =>
@@ -1246,9 +1808,12 @@ export function StudioApp() {
               aria-label="Spread navigation"
               style={{
                 display: "flex",
-                flexWrap: "wrap",
+                flexWrap: spreads.length > 10 ? "nowrap" : "wrap",
+                overflowX: spreads.length > 10 ? "auto" : "visible",
+                maxWidth: spreads.length > 10 ? "min(960px, 100%)" : "100%",
                 alignItems: "center",
                 gap: "2px",
+                paddingBottom: spreads.length > 10 ? "2px" : "0",
               }}
             >
               {spreads.map((spread, idx) => {
@@ -1288,10 +1853,13 @@ export function StudioApp() {
               style={{
                 fontSize: "12px",
                 color: "var(--studio-muted)",
-                whiteSpace: "nowrap",
               }}
             >
-              Click any headline, note, or caption to edit inline
+              {isBusy
+                ? "Editing paused while processing..."
+                : hasUserEdits
+                  ? "Edits saved to session · Click any headline, note, or caption"
+                  : "Click any headline, note, or caption to edit inline"}
             </span>
           </footer>
         </main>
@@ -1302,20 +1870,64 @@ export function StudioApp() {
         bundle={bundle}
         photosById={photosById}
         onClose={() => setDecisionsOpen(false)}
-      />
-
-      <GeminiKeyModal
-        open={geminiModalOpen}
-        hasActiveBundle={true}
-        onClose={() => setGeminiModalOpen(false)}
-        onSaved={(savedKey, recurateNow) => {
-          setBrowserGeminiKey(savedKey);
-          setGeminiModalOpen(false);
-          if (recurateNow) {
-            void handleRecurate(savedKey);
+        onJumpToSpread={(spreadId) => {
+          const targetIdx = spreads.findIndex((s) => s.id === spreadId);
+          if (targetIdx >= 0) {
+            setActiveSpreadIndex(targetIdx);
+            setViewMode("book");
           }
         }}
       />
+    </div>
+  );
+}
+
+function ErrorBanner({
+  message,
+  onDismiss,
+  onRetry,
+}: {
+  message: string;
+  onDismiss: () => void;
+  onRetry?: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      style={{
+        padding: "9px 14px",
+        border: "1px solid #A8261A",
+        background: "#FDF2F0",
+        color: "#7A1910",
+        fontSize: "12px",
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: "10px",
+      }}
+    >
+      <span>{message}</span>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+        {onRetry && (
+          <button
+            type="button"
+            className="yz-btn"
+            style={{ fontSize: "12px", padding: "4px 9px" }}
+            onClick={onRetry}
+          >
+            Retry
+          </button>
+        )}
+        <button
+          type="button"
+          className="yz-btn"
+          style={{ fontSize: "12px", padding: "4px 9px" }}
+          onClick={onDismiss}
+        >
+          Dismiss
+        </button>
+      </div>
     </div>
   );
 }
@@ -1324,10 +1936,12 @@ function PipelineProgressBar({
   stages,
   busyMessage,
   compact = false,
+  onCancel,
 }: {
   stages: StageStateMap;
   busyMessage: string | null;
   compact?: boolean;
+  onCancel?: () => void;
 }) {
   return (
     <div
@@ -1344,75 +1958,97 @@ function PipelineProgressBar({
     >
       <div
         style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
           gap: "12px",
         }}
       >
-        {PIPELINE_STAGES.map((stage, idx) => {
-          const entry = stages[stage.key];
-          const isDone = entry.status === "done";
-          const isActive = entry.status === "started";
-          return (
-            <div
-              key={stage.key}
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: "4px",
-                borderTop: isDone
-                  ? "2px solid #161513"
-                  : isActive
-                    ? "2px solid #7A5908"
-                    : "2px solid #D8D0C1",
-                paddingTop: "6px",
-              }}
-            >
+        <div
+          style={{
+            flex: 1,
+            display: "grid",
+            gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+            gap: "12px",
+          }}
+        >
+          {PIPELINE_STAGES.map((stage, idx) => {
+            const entry = stages[stage.key];
+            const isDone = entry.status === "done";
+            const isActive = entry.status === "started";
+            return (
               <div
+                key={stage.key}
                 style={{
                   display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: "6px",
+                  flexDirection: "column",
+                  gap: "4px",
+                  borderTop: isDone
+                    ? "2px solid #161513"
+                    : isActive
+                      ? "2px solid #7A5908"
+                      : "2px solid #D8D0C1",
+                  paddingTop: "6px",
                 }}
               >
-                <span
+                <div
                   style={{
-                    fontSize: "12px",
-                    fontWeight: isActive || isDone ? 600 : 400,
-                    color:
-                      isDone || isActive
-                        ? "var(--studio-ink)"
-                        : "var(--studio-muted)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "6px",
                   }}
                 >
-                  {idx + 1}. {stage.label}
-                </span>
-                <span
-                  className="font-mono"
-                  style={{ fontSize: "12px", color: "var(--studio-muted)" }}
-                >
-                  {isDone ? "Done" : isActive ? "Active" : "Pending"}
-                </span>
+                  <span
+                    style={{
+                      fontSize: "12px",
+                      fontWeight: isActive || isDone ? 600 : 400,
+                      color:
+                        isDone || isActive
+                          ? "var(--studio-ink)"
+                          : "var(--studio-muted)",
+                    }}
+                  >
+                    {idx + 1}. {stage.label}
+                  </span>
+                  <span
+                    className="font-mono"
+                    style={{ fontSize: "12px", color: "var(--studio-muted)" }}
+                  >
+                    {isDone ? "Done" : isActive ? "Active" : "Pending"}
+                  </span>
+                </div>
+                {!compact && entry.summary && (
+                  <span
+                    className="font-mono"
+                    style={{
+                      fontSize: "12px",
+                      color: "var(--studio-muted)",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {entry.summary}
+                  </span>
+                )}
               </div>
-              {!compact && entry.summary && (
-                <span
-                  className="font-mono"
-                  style={{
-                    fontSize: "12px",
-                    color: "var(--studio-muted)",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {entry.summary}
-                </span>
-              )}
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
+
+        {onCancel && (
+          <button
+            type="button"
+            className="yz-btn"
+            onClick={onCancel}
+            style={{ fontSize: "12px", padding: "5px 10px", flexShrink: 0 }}
+          >
+            Cancel
+          </button>
+        )}
       </div>
+
       {compact && busyMessage && (
         <div
           className="font-mono"

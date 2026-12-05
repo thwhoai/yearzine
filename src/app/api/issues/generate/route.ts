@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { getDefaultPrintTrim } from "@/lib/env";
 import { runEditorialPipeline } from "@/lib/pipeline/orchestrator";
 import {
   densityPresetSchema,
   printTrimSchema,
   type PipelineStreamEvent,
+  type PrintTrim,
 } from "@/lib/schema";
 import {
   DEMO_SESSION_ID,
@@ -19,7 +21,7 @@ export const dynamic = "force-dynamic";
 const generateRequestSchema = z.object({
   sessionId: z.string().min(1),
   density: densityPresetSchema.default("editorial"),
-  trim: printTrimSchema.default("a4"),
+  trim: printTrimSchema.optional(),
 });
 
 export async function POST(request: Request) {
@@ -36,7 +38,9 @@ export async function POST(request: Request) {
       );
     }
 
-    const { sessionId, density, trim } = parsed.data;
+    const { sessionId, density } = parsed.data;
+    const trim: PrintTrim = parsed.data.trim ?? getDefaultPrintTrim();
+
     const session =
       sessionId === DEMO_SESSION_ID
         ? await ensureDemoSession()
@@ -56,9 +60,6 @@ export async function POST(request: Request) {
       );
     }
 
-    const apiKeyOverride =
-      request.headers.get("x-gemini-api-key")?.trim() || undefined;
-
     const { searchParams } = new URL(request.url);
     const wantsStream =
       searchParams.get("stream") === "1" ||
@@ -68,7 +69,6 @@ export async function POST(request: Request) {
       const bundle = await runEditorialPipeline(session, {
         density,
         trim,
-        apiKeyOverride,
       });
       return NextResponse.json(bundle);
     }
@@ -84,7 +84,6 @@ export async function POST(request: Request) {
           await runEditorialPipeline(session, {
             density,
             trim,
-            apiKeyOverride,
             onEvent: sendEvent,
           });
         } catch (err) {

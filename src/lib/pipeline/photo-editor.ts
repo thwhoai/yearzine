@@ -9,9 +9,12 @@ import {
 } from "@/lib/curation-prepass";
 import {
   callGeminiJson,
+  classifyGeminiError,
+  GeminiApiError,
   isGeminiConfigured,
   type GeminiInlinePart,
 } from "@/lib/gemini";
+import { hammingDistanceHex } from "@/lib/ingest";
 import {
   photoTriageItemSchema,
   type PhotoAsset,
@@ -42,6 +45,7 @@ export interface PhotoEditorOutput {
   groundedCaptionIds: Set<string>;
   prepass: CurationPrepassResult;
   usedGemini: boolean;
+  geminiWarning: string | null;
 }
 
 const CUT_REASON_LABELS: Record<string, string> = {
@@ -54,6 +58,10 @@ const CUT_REASON_LABELS: Record<string, string> = {
 const geminiBatchSchema = z.object({
   items: z.array(photoTriageItemSchema),
 });
+
+const GEMINI_BATCH_SIZE = 20;
+const GEMINI_BATCH_CONCURRENCY = 5;
+const GEMINI_SHORTLIST_CAP = 140;
 
 export async function loadDemoManifest(isDemo: boolean): Promise<DemoManifest> {
   if (!isDemo) return {};
@@ -95,6 +103,36 @@ function genericVisualLabel(photo: PhotoAsset): string {
   return "Square camera frame";
 }
 
+function isExactBurstDuplicate(
+  photo: PhotoAsset,
+  signal: PrepassPhotoSignal | undefined,
+  photosById: Map<string, PhotoAsset>,
+): boolean {
+  if (!signal?.clusterDuplicateOf) return false;
+  if (photo.burstGroupId) return true;
+  const winner = photosById.get(signal.clusterDuplicateOf);
+  if (winner?.perceptualHash && photo.perceptualHash) {
+    return hammingDistanceHex(winner.perceptualHash, photo.perceptualHash) <= 8;
+  }
+  return false;
+}
+
+function shouldPrefilterCut(
+  photo: PhotoAsset,
+  signal: PrepassPhotoSignal | undefined,
+  manifestEntry: DemoManifestEntry | undefined,
+  photosById: Map<string, PhotoAsset>,
+): boolean {
+  if (manifestEntry?.role === "cut") return true;
+  if (signal?.isLikelyScreenshot) return true;
+  if (!manifestEntry && (photo.clarityScore ?? 50) < 14) return true;
+  if (!manifestEntry && (photo.meanLuma ?? 128) < 32) return true;
+  if (!manifestEntry && isExactBurstDuplicate(photo, signal, photosById)) {
+    return true;
+  }
+  return false;
+}
+
 function buildDeterministicTriageItem(
   photo: PhotoAsset,
   signal: PrepassPhotoSignal | undefined,
@@ -109,11 +147,11 @@ function buildDeterministicTriageItem(
   let keep = true;
   let cutReason: string | null = null;
 
-  if (manifestCut) {
+    if (manifestCut) {
     keep = false;
     cutReason =
       (manifestEntry?.cutReason && CUT_REASON_LABELS[manifestEntry.cutReason]) ||
-      "Editorial outtake";
+      "Outtake frame";
   } else if (isScreenshot) {
     keep = false;
     cutReason = "Tall mobile screenshot";
@@ -174,11 +212,58 @@ function buildDeterministicTriageItem(
   };
 }
 
+function selectMonthStratifiedShortlist(
+  candidates: PhotoAsset[],
+  prepass: CurationPrepassResult,
+  cap: number,
+): PhotoAsset[] {
+  const primaryPool = candidates.filter(
+    (p) => !prepass.signalsById.get(p.id)?.clusterDuplicateOf,
+  );
+  const pool = primaryPool.length >= cap ? primaryPool : candidates;
+  if (pool.length <= cap) return pool;
+
+  const byBucket = new Map<number, PhotoAsset[]>();
+  for (const photo of pool) {
+    const bucketKey = photo.monthIndex ?? 0;
+    const list = byBucket.get(bucketKey);
+    if (list) {
+      list.push(photo);
+    } else {
+      byBucket.set(bucketKey, [photo]);
+    }
+  }
+
+  for (const list of byBucket.values()) {
+    list.sort((a, b) => (b.clarityScore ?? 50) - (a.clarityScore ?? 50));
+  }
+
+  const bucketKeys = Array.from(byBucket.keys()).sort((a, b) => a - b);
+  const selected: PhotoAsset[] = [];
+  const cursors = new Map<number, number>(bucketKeys.map((k) => [k, 0]));
+
+  while (selected.length < cap) {
+    let addedInRound = false;
+    for (const key of bucketKeys) {
+      if (selected.length >= cap) break;
+      const list = byBucket.get(key)!;
+      const idx = cursors.get(key)!;
+      if (idx < list.length) {
+        selected.push(list[idx]);
+        cursors.set(key, idx + 1);
+        addedInRound = true;
+      }
+    }
+    if (!addedInRound) break;
+  }
+
+  return selected;
+}
+
 function orderForBatching(
   photos: PhotoAsset[],
   prepass: CurationPrepassResult,
 ): PhotoAsset[] {
-  // Keep members of the same sceneClusterId adjacent so Gemini inspects angles side-by-side.
   const clustered: PhotoAsset[] = [];
   const singles: PhotoAsset[] = [];
   for (const photo of photos) {
@@ -206,9 +291,15 @@ async function runGeminiPhotoBatch(
   const parts: GeminiInlinePart[] = [];
   const metadataList: Array<Record<string, unknown>> = [];
 
-  for (const photo of batch) {
+  const thumbs = await Promise.all(
+    batch.map((photo) => readThumbnailBase64(sessionId, photo.id)),
+  );
+
+  for (let i = 0; i < batch.length; i++) {
+    const photo = batch[i];
+    const b64 = thumbs[i];
     const sig = prepass.signalsById.get(photo.id);
-    const b64 = await readThumbnailBase64(sessionId, photo.id);
+
     metadataList.push({
       photoId: photo.id,
       aspectRatio: photo.aspectRatio,
@@ -221,7 +312,7 @@ async function runGeminiPhotoBatch(
     });
     if (b64) {
       parts.push({
-        text: `Photo ${photo.id} (cluster: ${sig?.sceneClusterId ?? "none"}, screenshotFlag: ${sig?.isLikelyScreenshot ? "true" : "false"}):`,
+        text: `Photo ${photo.id} (cluster: ${sig?.sceneClusterId ?? "none"}):`,
       });
       parts.push({
         inlineData: {
@@ -242,12 +333,14 @@ Inspect every photo carefully and return JSON matching { "items": PhotoTriageIte
 Hard editorial rules:
 1. Hard-cut ALL screenshots (iPhone/Android UI, chat screens, maps, social feeds, video player overlays with timestamps like 05:50), text slides, printed menus, receipts, documents, and severely blurry or dark frames.
 2. Keep AT MOST 1 strongest, best-framed shot per sceneClusterId (and also cut any visually near-identical angles of the same subject/exhibit/dish even across clusters).
-3. For every item, write visualSummary as a pure 5-10 word pixel-grounded description of what is visible in the frame.
-   - NEVER include timestamps, dates, cities, or invented names/events in visualSummary.
+3. Write visualSummary as a concrete 6-12 word description naming tangible materials, light, and subject visible in the pixels (e.g. "Glazed stoneware bowl in warm window light on dark oak").
+   - BAN vague filler like "Photo of...", "Frame 01", "Plate 01", or "Camera frame".
+   - NEVER include timestamps, dates, cities, or invented names/events.
    - Write in natural sentence case (NEVER ALL-CAPS).
 4. For cut items: keep=false, role="cut", and provide a concise sentence-case cutReason (e.g. "Tall mobile screenshot", "Near-duplicate museum angle", "Video player UI screenshot", "Printed receipt / document", "Motion-blurred pocket frame", "Underexposed dark frame").
 5. Valid themes: "food", "transit", "people", "trips", "quiet_moments", "architecture", "nature".
-6. Valid roles: "cover_candidate", "hero", "supporting", "cut".`;
+6. Valid roles: "cover_candidate", "hero", "supporting", "cut".
+7. Return ALL required fields on every item: photoId, keep, cutReason (string or null), role, themes (1-3 valid strings), visualSummary (6-12 words), heroScore (number on 0-10 scale, e.g. 8.8 for heroes, 2.0 for cuts).`;
 
   const res = await callGeminiJson({
     tier: "flash",
@@ -263,12 +356,12 @@ Hard editorial rules:
 }
 
 function sanitizeSummary(raw: string): string {
-  // Strip accidental ALL-CAPS shouting or leftover "Frame captured in" boilerplate.
   const trimmed = raw.trim();
   if (
     !trimmed ||
     trimmed.startsWith("Frame captured in") ||
-    trimmed.startsWith("Camera roll frame")
+    trimmed.startsWith("Camera roll frame") ||
+    /^(Photo of|Frame \d+|Plate \d+|Camera frame)/i.test(trimmed)
   ) {
     return "";
   }
@@ -276,7 +369,7 @@ function sanitizeSummary(raw: string): string {
 }
 
 /**
- * Agent 1: Multi-layer curation pre-pass + Gemini Flash triage (with deterministic fallback).
+ * Agent 1: Multi-layer curation pre-pass + parallel Gemini Flash triage (with deterministic fallback).
  */
 export async function runPhotoEditor(
   session: SessionRecord,
@@ -284,33 +377,84 @@ export async function runPhotoEditor(
 ): Promise<PhotoEditorOutput> {
   const prepass = await runCurationPrepass(session);
   const manifest = await loadDemoManifest(session.isDemo);
+  const photosById = new Map(session.photos.map((p) => [p.id, p]));
 
   const geminiMap = new Map<string, PhotoTriageItem>();
   let usedGemini = false;
+  let geminiWarning: string | null = null;
 
   if (!options.deterministicOnly && isGeminiConfigured(options.apiKeyOverride)) {
-    const ordered = orderForBatching(session.photos, prepass);
-    const BATCH_SIZE = 16;
-    try {
-      for (let i = 0; i < ordered.length; i += BATCH_SIZE) {
-        const batch = ordered.slice(i, i + BATCH_SIZE);
-        const items = await runGeminiPhotoBatch(
-          session.sessionId,
-          batch,
-          prepass,
-          options.apiKeyOverride,
-        );
-        for (const item of items) {
-          geminiMap.set(item.photoId, item);
+    const candidates = session.photos.filter(
+      (p) =>
+        !shouldPrefilterCut(
+          p,
+          prepass.signalsById.get(p.id),
+          manifest[p.fileName],
+          photosById,
+        ),
+    );
+    const shortlisted =
+      candidates.length > GEMINI_SHORTLIST_CAP
+        ? selectMonthStratifiedShortlist(
+            candidates,
+            prepass,
+            GEMINI_SHORTLIST_CAP,
+          )
+        : candidates;
+    const ordered = orderForBatching(shortlisted, prepass);
+    const batches: PhotoAsset[][] = [];
+    for (let i = 0; i < ordered.length; i += GEMINI_BATCH_SIZE) {
+      batches.push(ordered.slice(i, i + GEMINI_BATCH_SIZE));
+    }
+
+    let abortedOnFatalError = false;
+    let cursor = 0;
+    const workerCount = Math.min(
+      GEMINI_BATCH_CONCURRENCY,
+      Math.max(1, batches.length),
+    );
+
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (cursor < batches.length && !abortedOnFatalError) {
+          const batchIdx = cursor++;
+          const batch = batches[batchIdx];
+          try {
+            const items = await runGeminiPhotoBatch(
+              session.sessionId,
+              batch,
+              prepass,
+              options.apiKeyOverride,
+            );
+            for (const rawItem of items) {
+              const normalized =
+                rawItem.keep && rawItem.heroScore > 0 && rawItem.heroScore <= 1
+                  ? {
+                      ...rawItem,
+                      heroScore: Number((rawItem.heroScore * 10).toFixed(1)),
+                    }
+                  : rawItem;
+              geminiMap.set(normalized.photoId, normalized);
+            }
+          } catch (err) {
+            const classified =
+              err instanceof GeminiApiError ? err : classifyGeminiError(err);
+            if (classified.kind === "auth" || classified.kind === "quota") {
+              geminiWarning = classified.message;
+              abortedOnFatalError = true;
+            } else if (!geminiWarning) {
+              geminiWarning = `Gemini photo curation fell back to local pre-pass (${classified.message}).`;
+            }
+          }
         }
-      }
-      if (geminiMap.size > 0) {
-        usedGemini = true;
-      }
-    } catch {
-      // Gracefully fall back to deterministic prepass curation if Gemini call fails.
+      }),
+    );
+
+    if (abortedOnFatalError) {
       geminiMap.clear();
       usedGemini = false;
+    } else if (geminiMap.size > 0) {
+      usedGemini = true;
     }
   }
 
@@ -334,7 +478,7 @@ export async function runPhotoEditor(
         cutReason =
           (manifestEntry.cutReason &&
             CUT_REASON_LABELS[manifestEntry.cutReason]) ||
-          "Editorial outtake";
+          "Outtake frame";
       } else if (signal?.isLikelyScreenshot) {
         keep = false;
         role = "cut";
@@ -349,7 +493,7 @@ export async function runPhotoEditor(
       const item: PhotoTriageItem = {
         photoId: photo.id,
         keep,
-        cutReason: keep ? null : cutReason || "Editorial outtake",
+        cutReason: keep ? null : cutReason || "Outtake frame",
         role: keep ? (role === "cut" ? "supporting" : role) : "cut",
         themes:
           fromGemini.themes.length > 0
@@ -440,5 +584,6 @@ export async function runPhotoEditor(
     groundedCaptionIds,
     prepass,
     usedGemini,
+    geminiWarning,
   };
 }

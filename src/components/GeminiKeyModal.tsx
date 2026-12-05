@@ -16,17 +16,21 @@ export function readStoredGeminiKey(): string {
 interface GeminiKeyModalProps {
   open: boolean;
   hasActiveBundle: boolean;
+  isBusy?: boolean;
+  hasUserEdits?: boolean;
   onClose: () => void;
   onSaved: (apiKey: string, recurateNow: boolean) => void;
 }
 
 /**
- * Warm Archival Paper modal for inspecting server Gemini status or saving a
- * browser-local GEMINI_API_KEY in localStorage and re-curating the active archive.
+ * Warm Archival Paper modal for inspecting server Gemini status, validating
+ * a browser-local GEMINI_API_KEY via POST /api/gemini/status, and re-curating.
  */
 export function GeminiKeyModal({
   open,
   hasActiveBundle,
+  isBusy = false,
+  hasUserEdits = false,
   onClose,
   onSaved,
 }: GeminiKeyModalProps) {
@@ -35,6 +39,8 @@ export function GeminiKeyModal({
   );
   const [keyInput, setKeyInput] = useState("");
   const [showKey, setShowKey] = useState(false);
+  const [validating, setValidating] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -44,12 +50,14 @@ export function GeminiKeyModal({
       .then((data: { configured?: boolean } | null) => {
         if (!cancelled) {
           setKeyInput(readStoredGeminiKey());
+          setValidationError(null);
           if (data) setServerConfigured(Boolean(data.configured));
         }
       })
       .catch(() => {
         if (!cancelled) {
           setKeyInput(readStoredGeminiKey());
+          setValidationError(null);
           setServerConfigured(false);
         }
       });
@@ -61,11 +69,11 @@ export function GeminiKeyModal({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !validating) onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  }, [open, validating, onClose]);
 
   if (!open) return null;
 
@@ -83,13 +91,63 @@ export function GeminiKeyModal({
     return trimmed;
   };
 
+  const handleValidateAndSave = async (recurateNow: boolean) => {
+    const trimmed = keyInput.trim();
+    setValidationError(null);
+
+    if (!trimmed) {
+      if (recurateNow && serverConfigured) {
+        persistKey("");
+        onSaved("", true);
+        return;
+      }
+      setValidationError(
+        "Enter a Gemini API key first, or click Clear key to remove any saved key."
+      );
+      return;
+    }
+
+    setValidating(true);
+    try {
+      const res = await fetch("/api/gemini/status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey: trimmed }),
+      });
+      const payload = (await res.json().catch(() => null)) as {
+        valid?: boolean;
+        error?: string;
+        kind?: string;
+      } | null;
+
+      if (!res.ok || !payload?.valid) {
+        setValidationError(
+          payload?.error ||
+            `Gemini API key validation failed (${res.status}). Check your key and try again.`
+        );
+        return;
+      }
+
+      const saved = persistKey(trimmed);
+      onSaved(saved, recurateNow);
+    } catch (err) {
+      setValidationError(
+        err instanceof Error
+          ? err.message
+          : "Could not reach /api/gemini/status to validate the key."
+      );
+    } finally {
+      setValidating(false);
+    }
+  };
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Gemini 4 API settings"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !validating) onClose();
       }}
       style={{
         position: "fixed",
@@ -104,7 +162,7 @@ export function GeminiKeyModal({
     >
       <div
         style={{
-          width: "min(500px, 100%)",
+          width: "min(520px, 100%)",
           background: "#FAF8F3",
           color: "#161513",
           border: "1px solid #D8D0C1",
@@ -129,6 +187,7 @@ export function GeminiKeyModal({
           <button
             type="button"
             className="yz-btn"
+            disabled={validating}
             onClick={onClose}
             style={{ fontSize: "12px", padding: "5px 10px" }}
           >
@@ -157,7 +216,7 @@ export function GeminiKeyModal({
               ? "Checking server Gemini status..."
               : serverConfigured
                 ? "Server GEMINI_API_KEY is configured. Any key saved below overrides it for this browser."
-                : "No server GEMINI_API_KEY detected. Paste a key below to enable live Gemini 4 visual triage, story editing, art direction, and critic review."}
+                : "No server GEMINI_API_KEY detected. Paste a valid key below to enable live Gemini 4 visual triage, story editing, art direction, and critic review."}
           </div>
 
           <label
@@ -170,12 +229,16 @@ export function GeminiKeyModal({
               color: "#161513",
             }}
           >
-            <span>Gemini API key (stored locally in your browser)</span>
+            <span>Gemini API key (validated before saving)</span>
             <div style={{ display: "flex", gap: "8px" }}>
               <input
                 type={showKey ? "text" : "password"}
                 value={keyInput}
-                onChange={(e) => setKeyInput(e.target.value)}
+                disabled={validating}
+                onChange={(e) => {
+                  setKeyInput(e.target.value);
+                  if (validationError) setValidationError(null);
+                }}
                 placeholder="AIza..."
                 style={{
                   flex: 1,
@@ -190,6 +253,7 @@ export function GeminiKeyModal({
               <button
                 type="button"
                 className="yz-btn"
+                disabled={validating}
                 onClick={() => setShowKey((prev) => !prev)}
                 style={{ fontSize: "12px" }}
               >
@@ -197,6 +261,38 @@ export function GeminiKeyModal({
               </button>
             </div>
           </label>
+
+          {validationError && (
+            <div
+              role="alert"
+              style={{
+                padding: "9px 12px",
+                border: "1px solid #A8261A",
+                background: "#FDF2F0",
+                color: "#7A1910",
+                fontSize: "12px",
+                lineHeight: 1.45,
+              }}
+            >
+              {validationError}
+            </div>
+          )}
+
+          {hasActiveBundle && hasUserEdits && (
+            <div
+              style={{
+                padding: "9px 12px",
+                border: "1px solid #C9A31E",
+                background: "#FCF6DF",
+                color: "#3E3308",
+                fontSize: "12px",
+                lineHeight: 1.45,
+              }}
+            >
+              Heads up: Re-curating the current archive will regenerate spreads
+              and replace your unsaved inline text edits.
+            </div>
+          )}
 
           <p
             style={{
@@ -207,7 +303,7 @@ export function GeminiKeyModal({
             }}
           >
             Sent only via the x-gemini-api-key request header to this local
-            studio server during issue generation.
+            studio server during validation and issue generation.
           </p>
 
           <div
@@ -223,8 +319,10 @@ export function GeminiKeyModal({
             <button
               type="button"
               className="yz-btn"
+              disabled={validating}
               onClick={() => {
                 setKeyInput("");
+                setValidationError(null);
                 persistKey("");
                 onSaved("", false);
               }}
@@ -237,25 +335,27 @@ export function GeminiKeyModal({
               <button
                 type="button"
                 className="yz-btn"
+                disabled={validating}
                 onClick={() => {
-                  const saved = persistKey(keyInput);
-                  onSaved(saved, false);
+                  void handleValidateAndSave(false);
                 }}
                 style={{ fontSize: "12px" }}
               >
-                Save key
+                {validating ? "Validating..." : "Save key"}
               </button>
               {hasActiveBundle && (
                 <button
                   type="button"
                   className="yz-btn yz-btn-primary"
+                  disabled={validating || isBusy}
                   onClick={() => {
-                    const saved = persistKey(keyInput);
-                    onSaved(saved, true);
+                    void handleValidateAndSave(true);
                   }}
                   style={{ fontSize: "12px" }}
                 >
-                  Re-curate current archive
+                  {validating
+                    ? "Validating..."
+                    : "Re-curate current archive"}
                 </button>
               )}
             </div>

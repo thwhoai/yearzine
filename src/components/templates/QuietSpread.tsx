@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { EditableText } from "@/components/EditableText";
 import type { PhotoAsset } from "@/lib/schema";
 import {
@@ -14,7 +14,7 @@ function formatPageNumber(num: number): string {
 }
 
 function buildLeadStamp(photo: PhotoAsset | undefined): string {
-  if (!photo) return "Quiet interval";
+  if (!photo) return "";
   const parts = [photo.dateStamp, photo.timeStamp, photo.locationLabel].filter(
     (part): part is string => Boolean(part && part.trim())
   );
@@ -36,13 +36,27 @@ function buildStampMeta(photo: PhotoAsset | undefined, index: number): string {
     .join(" · ");
 }
 
-function buildStampCaption(
-  photo: PhotoAsset | undefined,
-  existing: string | undefined
-): string {
-  const cleaned = cleanCaptionText(existing, photo);
-  if (cleaned) return truncateAtWord(cleaned, 44);
-  return photo?.locationLabel?.trim() || "Study frame";
+function PlateUnavailable() {
+  return (
+    <div
+      style={{
+        width: "100%",
+        height: "100%",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "#eae4d6",
+        color: "#575248",
+        fontFamily: "var(--font-mono), ui-monospace, monospace",
+        fontSize: "12px",
+        letterSpacing: "0.04em",
+        padding: "8px",
+        textAlign: "center",
+      }}
+    >
+      Plate unavailable
+    </div>
+  );
 }
 
 export function QuietSpread({
@@ -51,28 +65,36 @@ export function QuietSpread({
   editable = false,
   onUpdateSpread,
 }: SpreadTemplateProps) {
+  const [failedUrls, setFailedUrls] = useState<Record<string, boolean>>({});
+  const markFailed = (url: string) =>
+    setFailedUrls((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
+
   const startPage = spread.pageNumberStart ?? 11;
   const leadId = spread.photoIds[0];
   const leadPhoto = leadId ? photosById[leadId] : undefined;
+  const leadFailed = Boolean(leadPhoto && failedUrls[leadPhoto.url]);
   const supportIds = spread.photoIds.slice(1, 4);
 
-  const chapterLabel = spread.chapterLabel || "Quiet interval";
+  const chapterLabel =
+    spread.chapterLabel?.trim() ||
+    leadPhoto?.locationLabel?.trim() ||
+    leadPhoto?.dateStamp ||
+    "Field notes";
   const leadStamp = buildLeadStamp(leadPhoto);
   const cleanDateRange = dedupeDateRange(spread.dateRangeLabel);
   const topDateLabel =
     cleanDateRange &&
     cleanDateRange !== leadStamp &&
+    cleanDateRange !== chapterLabel &&
     !leadStamp.includes(cleanDateRange)
       ? cleanDateRange
       : "";
-  const leadCaption = cleanCaptionText(
-    leadId ? spread.captions[leadId] : undefined,
-    leadPhoto
-  );
-  const headlineText = spread.headline || "Valley Water Before Dusk · 08/11/26";
-  const noteText =
-    spread.note ||
-    "A pause between cities — open paper left deliberately bare so the light holds its own tempo.";
+  const leadCaption = leadId
+    ? cleanCaptionText(spread.captions[leadId], leadPhoto)
+    : "";
+  const headlineText = spread.headline?.trim() ?? "";
+  const noteText = spread.note?.trim() ?? "";
+  const footerLabel = spread.subheadline?.trim() ?? "";
 
   return (
     <>
@@ -103,6 +125,7 @@ export function QuietSpread({
           <EditableText
             value={chapterLabel}
             editable={editable}
+            placeholder="Chapter"
             onCommit={(val) =>
               onUpdateSpread?.(spread.id, { chapterLabel: val })
             }
@@ -127,10 +150,12 @@ export function QuietSpread({
               background: "#eae4d6",
             }}
           >
-            {leadPhoto ? (
+            {leadPhoto && !leadFailed ? (
               <img
                 src={leadPhoto.url}
-                alt={leadCaption || leadStamp}
+                alt={leadCaption || leadStamp || leadPhoto.fileName}
+                data-iphone={leadPhoto.isIphone ? "true" : "false"}
+                onError={() => markFailed(leadPhoto.url)}
                 style={{
                   width: "100%",
                   height: "100%",
@@ -138,51 +163,58 @@ export function QuietSpread({
                   display: "block",
                 }}
               />
-            ) : null}
+            ) : (
+              <PlateUnavailable />
+            )}
           </div>
 
-          <figcaption
-            style={{
-              borderTop: "1px solid var(--ch-rule, #d8d0c1)",
-              paddingTop: "9px",
-              display: "flex",
-              flexDirection: "column",
-              gap: "4px",
-            }}
-          >
-            <span
-              className="font-mono"
+          {leadStamp || (leadId && (leadCaption || editable)) ? (
+            <figcaption
               style={{
-                fontSize: "12px",
-                lineHeight: 1.3,
-                color: "var(--ch-muted, #575248)",
-                fontStyle: "normal",
+                borderTop: "1px solid var(--ch-rule, #d8d0c1)",
+                paddingTop: "9px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "4px",
               }}
             >
-              {leadStamp}
-            </span>
-            {leadId && leadCaption ? (
-              <span
-                style={{
-                  fontFamily: "var(--font-serif), Georgia, serif",
-                  fontStyle: "normal",
-                  fontSize: "13px",
-                  lineHeight: 1.4,
-                  color: "var(--ch-ink, #141413)",
-                }}
-              >
-                <EditableText
-                  value={leadCaption}
-                  editable={editable}
-                  onCommit={(val) =>
-                    onUpdateSpread?.(spread.id, {
-                      captionUpdate: { photoId: leadId, caption: val },
-                    })
-                  }
-                />
-              </span>
-            ) : null}
-          </figcaption>
+              {leadStamp ? (
+                <span
+                  className="font-mono"
+                  style={{
+                    fontSize: "12px",
+                    lineHeight: 1.3,
+                    color: "var(--ch-muted, #575248)",
+                    fontStyle: "normal",
+                  }}
+                >
+                  {leadStamp}
+                </span>
+              ) : null}
+              {leadId && (leadCaption || editable) ? (
+                <span
+                  style={{
+                    fontFamily: "var(--font-serif), Georgia, serif",
+                    fontStyle: "normal",
+                    fontSize: "13px",
+                    lineHeight: 1.4,
+                    color: "var(--ch-ink, #141413)",
+                  }}
+                >
+                  <EditableText
+                    value={leadCaption}
+                    editable={editable}
+                    placeholder="Add caption…"
+                    onCommit={(val) =>
+                      onUpdateSpread?.(spread.id, {
+                        captionUpdate: { photoId: leadId, caption: val },
+                      })
+                    }
+                  />
+                </span>
+              ) : null}
+            </figcaption>
+          ) : null}
         </figure>
 
         <div
@@ -233,47 +265,59 @@ export function QuietSpread({
             gap: "14px",
           }}
         >
-          <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-            <h2
-              style={{
-                margin: 0,
-                fontFamily: "var(--font-serif), Georgia, serif",
-                fontStyle: "normal",
-                fontWeight: 400,
-                fontSize: "clamp(19px, 1.75vw, 24px)",
-                lineHeight: 1.18,
-                letterSpacing: "-0.01em",
-                color: "var(--ch-ink, #141413)",
-              }}
+          {headlineText || noteText || editable ? (
+            <div
+              style={{ display: "flex", flexDirection: "column", gap: "6px" }}
             >
-              <EditableText
-                value={headlineText}
-                editable={editable}
-                onCommit={(val) =>
-                  onUpdateSpread?.(spread.id, { headline: val })
-                }
-              />
-            </h2>
+              {headlineText || editable ? (
+                <h2
+                  style={{
+                    margin: 0,
+                    fontFamily: "var(--font-serif), Georgia, serif",
+                    fontStyle: "normal",
+                    fontWeight: 400,
+                    fontSize: "clamp(19px, 1.75vw, 24px)",
+                    lineHeight: 1.18,
+                    letterSpacing: "-0.01em",
+                    color: "var(--ch-ink, #141413)",
+                  }}
+                >
+                  <EditableText
+                    value={headlineText}
+                    editable={editable}
+                    placeholder="Add spread title…"
+                    onCommit={(val) =>
+                      onUpdateSpread?.(spread.id, { headline: val })
+                    }
+                  />
+                </h2>
+              ) : null}
 
-            <p
-              style={{
-                margin: 0,
-                maxWidth: "46ch",
-                fontFamily: "var(--font-serif), Georgia, serif",
-                fontStyle: "normal",
-                fontWeight: 400,
-                fontSize: "14px",
-                lineHeight: 1.5,
-                color: "var(--ch-muted, #575248)",
-              }}
-            >
-              <EditableText
-                value={noteText}
-                editable={editable}
-                onCommit={(val) => onUpdateSpread?.(spread.id, { note: val })}
-              />
-            </p>
-          </div>
+              {noteText || editable ? (
+                <p
+                  style={{
+                    margin: 0,
+                    maxWidth: "46ch",
+                    fontFamily: "var(--font-serif), Georgia, serif",
+                    fontStyle: "normal",
+                    fontWeight: 400,
+                    fontSize: "14px",
+                    lineHeight: 1.5,
+                    color: "var(--ch-muted, #575248)",
+                  }}
+                >
+                  <EditableText
+                    value={noteText}
+                    editable={editable}
+                    placeholder="Add note…"
+                    onCommit={(val) =>
+                      onUpdateSpread?.(spread.id, { note: val })
+                    }
+                  />
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           {supportIds.length > 0 ? (
             <div
@@ -289,11 +333,14 @@ export function QuietSpread({
             >
               {supportIds.map((pid, idx) => {
                 const photo = photosById[pid];
+                const photoFailed = Boolean(photo && failedUrls[photo.url]);
                 const meta = buildStampMeta(photo, idx + 1);
-                const caption = buildStampCaption(
-                  photo,
-                  spread.captions[pid]
-                );
+                const cleanDesc = cleanCaptionText(spread.captions[pid], photo);
+                const displayDesc = cleanDesc
+                  ? truncateAtWord(cleanDesc, 44)
+                  : "";
+                const locationFallback = photo?.locationLabel?.trim() || "";
+
                 return (
                   <figure
                     key={pid}
@@ -313,10 +360,17 @@ export function QuietSpread({
                         background: "#eae4d6",
                       }}
                     >
-                      {photo ? (
+                      {photo && !photoFailed ? (
                         <img
                           src={photo.url}
-                          alt={caption}
+                          alt={
+                            displayDesc ||
+                            locationFallback ||
+                            photo.fileName ||
+                            meta
+                          }
+                          data-iphone={photo.isIphone ? "true" : "false"}
+                          onError={() => markFailed(photo.url)}
                           style={{
                             width: "100%",
                             height: "100%",
@@ -324,7 +378,9 @@ export function QuietSpread({
                             display: "block",
                           }}
                         />
-                      ) : null}
+                      ) : (
+                        <PlateUnavailable />
+                      )}
                     </div>
                     <figcaption
                       style={{
@@ -350,25 +406,40 @@ export function QuietSpread({
                       >
                         {meta}
                       </span>
-                      <span
-                        style={{
-                          fontFamily: "var(--font-serif), Georgia, serif",
-                          fontStyle: "normal",
-                          fontSize: "12px",
-                          lineHeight: 1.35,
-                          color: "var(--ch-ink, #141413)",
-                        }}
-                      >
-                        <EditableText
-                          value={caption}
-                          editable={editable}
-                          onCommit={(val) =>
-                            onUpdateSpread?.(spread.id, {
-                              captionUpdate: { photoId: pid, caption: val },
-                            })
-                          }
-                        />
-                      </span>
+                      {displayDesc || editable ? (
+                        <span
+                          style={{
+                            fontFamily: "var(--font-serif), Georgia, serif",
+                            fontStyle: "normal",
+                            fontSize: "12px",
+                            lineHeight: 1.35,
+                            color: "var(--ch-ink, #141413)",
+                          }}
+                        >
+                          <EditableText
+                            value={displayDesc}
+                            editable={editable}
+                            placeholder="Add caption…"
+                            onCommit={(val) =>
+                              onUpdateSpread?.(spread.id, {
+                                captionUpdate: { photoId: pid, caption: val },
+                              })
+                            }
+                          />
+                        </span>
+                      ) : locationFallback ? (
+                        <span
+                          style={{
+                            fontFamily: "var(--font-serif), Georgia, serif",
+                            fontStyle: "normal",
+                            fontSize: "12px",
+                            lineHeight: 1.35,
+                            color: "var(--ch-ink, #141413)",
+                          }}
+                        >
+                          {locationFallback}
+                        </span>
+                      ) : null}
                     </figcaption>
                   </figure>
                 );
@@ -390,7 +461,7 @@ export function QuietSpread({
               color: "var(--ch-muted, #575248)",
             }}
           >
-            <span>{spread.subheadline || "Breathing interval"}</span>
+            <span>{footerLabel}</span>
             <span>{formatPageNumber(startPage + 1)}</span>
           </div>
         </div>

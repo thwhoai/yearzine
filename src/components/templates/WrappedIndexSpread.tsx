@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { EditableText } from "@/components/EditableText";
 import type { PhotoAsset, SpreadPlan } from "@/lib/schema";
 import { cleanCaptionText, dedupeDateRange, type SpreadTemplateProps } from "./types";
@@ -114,7 +114,7 @@ function groupTransitPhotos(photos: PhotoAsset[]): TransitBand[] {
   return [
     {
       id: "morning",
-      title: isFullDaySpan ? "Morning departures" : "Opening sequence",
+      title: isFullDaySpan ? "Morning departures" : "Early frames",
       windowLabel: formatBandWindow(slice1, isFullDaySpan ? "06:00–11:59" : "Part 01"),
       progressLeft: "0%",
       progressWidth: "33.3%",
@@ -122,7 +122,7 @@ function groupTransitPhotos(photos: PhotoAsset[]): TransitBand[] {
     },
     {
       id: "afternoon",
-      title: isFullDaySpan ? "Midday crossings" : "Mid-sequence",
+      title: isFullDaySpan ? "Midday crossings" : "Middle frames",
       windowLabel: formatBandWindow(slice2, isFullDaySpan ? "12:00–17:59" : "Part 02"),
       progressLeft: "33.3%",
       progressWidth: "33.4%",
@@ -130,7 +130,7 @@ function groupTransitPhotos(photos: PhotoAsset[]): TransitBand[] {
     },
     {
       id: "night",
-      title: isFullDaySpan ? "Late arrivals" : "Closing sequence",
+      title: isFullDaySpan ? "Late arrivals" : "Later frames",
       windowLabel: formatBandWindow(slice3, isFullDaySpan ? "18:00–23:59" : "Part 03"),
       progressLeft: "66.7%",
       progressWidth: "33.3%",
@@ -146,6 +146,8 @@ export function WrappedIndexSpread({
   editable = false,
   onUpdateSpread,
 }: SpreadTemplateProps) {
+  const [failedIds, setFailedIds] = useState<Record<string, boolean>>({});
+
   const photos = spread.photoIds
     .map((id) => photosById[id])
     .filter((p): p is PhotoAsset => Boolean(p));
@@ -154,8 +156,51 @@ export function WrappedIndexSpread({
   const leftFolio = `p. ${String(pageStart).padStart(2, "0")}`;
   const rightFolio = `p. ${String(pageStart + 1).padStart(2, "0")}`;
 
+  const markFailed = (photoId: string) => {
+    setFailedIds((prev) => (prev[photoId] ? prev : { ...prev, [photoId]: true }));
+  };
+
   const commitCaption = (photoId: string, caption: string) => {
     onUpdateSpread?.(spread.id, { captionUpdate: { photoId, caption } });
+  };
+
+  const renderImgOrFallback = (photo: PhotoAsset, altText: string) => {
+    if (failedIds[photo.id]) {
+      return (
+        <div
+          className="font-mono"
+          style={{
+            width: "100%",
+            height: "100%",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            background: "#efeae0",
+            color: "#575248",
+            fontSize: "12px",
+            padding: "8px",
+            textAlign: "center",
+          }}
+        >
+          Plate unavailable
+        </div>
+      );
+    }
+    const isIphone = Boolean((photo as PhotoAsset & { isIphone?: boolean }).isIphone);
+    return (
+      <img
+        src={photo.url}
+        alt={altText}
+        data-iphone={isIphone ? "true" : "false"}
+        onError={() => markFailed(photo.id)}
+        style={{
+          display: "block",
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+        }}
+      />
+    );
   };
 
   if (spread.wrappedVariant === "transit_timeline") {
@@ -206,10 +251,11 @@ export function WrappedIndexSpread({
               {cityLabel && <span style={{ color: "var(--ch-muted)" }}>{cityLabel}</span>}
             </div>
           )}
-          {desc && (
+          {(desc || editable) && (
             <EditableText
               as="span"
               value={desc}
+              placeholder="Add caption…"
               editable={editable}
               onCommit={(val) => commitCaption(frame.id, val)}
               style={{
@@ -379,16 +425,10 @@ export function WrappedIndexSpread({
                           border: "1px solid var(--ch-rule, rgba(19,34,56,0.28))",
                         }}
                       >
-                        <img
-                          src={first.url}
-                          alt={cleanCaptionText(spread.captions[first.id], first) || first.fileName}
-                          style={{
-                            display: "block",
-                            width: "100%",
-                            height: "100%",
-                            objectFit: "cover",
-                          }}
-                        />
+                        {renderImgOrFallback(
+                          first,
+                          cleanCaptionText(spread.captions[first.id], first) || first.fileName,
+                        )}
                       </div>
                       {renderFrameFigcaption(first)}
                     </figure>
@@ -499,16 +539,10 @@ export function WrappedIndexSpread({
                           border: "1px solid var(--ch-rule, rgba(19,34,56,0.28))",
                         }}
                       >
-                        <img
-                          src={frame.url}
-                          alt={cleanCaptionText(spread.captions[frame.id], frame) || frame.fileName}
-                          style={{
-                            display: "block",
-                            width: "100%",
-                            height: "100%",
-                            objectFit: "cover",
-                          }}
-                        />
+                        {renderImgOrFallback(
+                          frame,
+                          cleanCaptionText(spread.captions[frame.id], frame) || frame.fileName,
+                        )}
                       </div>
                       {renderFrameFigcaption(frame)}
                     </figure>
@@ -522,24 +556,26 @@ export function WrappedIndexSpread({
     );
   }
 
-  // Default: "food_grid" (Tokyo Mook "Tasties" catalog) or "people_credits"
+  // Default: "food_grid" (Tokyo Mook "Tasties" / "Index" catalog)
   const catalogPhotos = photos.slice(0, 9);
-  const leftPhotos = catalogPhotos.slice(0, 3);
-  const rightPhotos = catalogPhotos.slice(3, 9);
+  const splitIdx =
+    catalogPhotos.length <= 4 ? Math.ceil(catalogPhotos.length / 2) : 3;
+  const leftPhotos = catalogPhotos.slice(0, splitIdx);
+  const rightPhotos = catalogPhotos.slice(splitIdx);
   const dateHeader = dedupeDateRange(spread.dateRangeLabel) || String(issue.year);
 
-  const formatLegendValue = (photo: PhotoAsset, idx: number): string => {
-    const metaPart = [photo.dateStamp, photo.locationLabel].filter(Boolean).join(" · ");
-    const descPart = cleanCaptionText(spread.captions[photo.id], photo);
-    return (
-      [metaPart, descPart].filter(Boolean).join(" — ") ||
-      `Plate ${String(idx + 1).padStart(2, "0")}`
-    );
-  };
+  const rightGridCols =
+    rightPhotos.length <= 1 ? "1fr" : "repeat(2, minmax(0, 1fr))";
+  const rightGridRows =
+    rightPhotos.length <= 2
+      ? "1fr"
+      : rightPhotos.length <= 4
+        ? "repeat(2, minmax(0, 1fr))"
+        : "repeat(3, minmax(0, 1fr))";
 
   return (
     <>
-      {/* Left Page — Tasties Header + 3 Proof Frames + 2-Column Legend (01)-(09) */}
+      {/* Left Page — Catalog Header + Proof Frames + 2-Column Legend */}
       <div
         className="yz-page yz-page-left"
         style={{
@@ -587,7 +623,7 @@ export function WrappedIndexSpread({
             />
             <EditableText
               as="p"
-              value={spread.headline ?? "Nine meals worth keeping · 2026"}
+              value={spread.headline ?? `${catalogPhotos.length} plates worth keeping`}
               editable={editable}
               onCommit={(headline) => onUpdateSpread?.(spread.id, { headline })}
               style={{
@@ -600,11 +636,11 @@ export function WrappedIndexSpread({
           </div>
         </div>
 
-        {/* Row of 3 Square Frames (01)–(03) */}
+        {/* Left Page Proof Frames */}
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+            gridTemplateColumns: `repeat(${Math.max(1, leftPhotos.length)}, minmax(0, 1fr))`,
             gap: "10px",
             margin: "10px 0",
             flexShrink: 0,
@@ -622,11 +658,10 @@ export function WrappedIndexSpread({
                 background: "#e9e4d8",
               }}
             >
-              <img
-                src={photo.url}
-                alt={formatLegendValue(photo, idx)}
-                style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
-              />
+              {renderImgOrFallback(
+                photo,
+                cleanCaptionText(spread.captions[photo.id], photo) || photo.fileName,
+              )}
               <span
                 className="font-mono"
                 style={{
@@ -647,7 +682,7 @@ export function WrappedIndexSpread({
           ))}
         </div>
 
-        {/* 2-Column Numbered Legend (01)–(09) with clean multi-line wrap */}
+        {/* 2-Column Numbered Legend (read-only EXIF outside EditableText) */}
         <div
           style={{
             borderTop: "1px solid var(--ch-rule)",
@@ -664,40 +699,58 @@ export function WrappedIndexSpread({
               lineHeight: 1.3,
             }}
           >
-            {catalogPhotos.map((photo, idx) => (
-              <div
-                key={photo.id}
-                style={{
-                  display: "flex",
-                  alignItems: "flex-start",
-                  gap: "6px",
-                  minWidth: 0,
-                }}
-              >
-                <span
-                  className="font-mono"
+            {catalogPhotos.map((photo, idx) => {
+              const exifPart = [photo.dateStamp, photo.locationLabel].filter(Boolean).join(" · ");
+              const cleanDesc = cleanCaptionText(spread.captions[photo.id], photo);
+              return (
+                <div
+                  key={photo.id}
                   style={{
-                    fontSize: "12px",
-                    fontWeight: 500,
-                    color: "var(--ch-ink)",
-                    flexShrink: 0,
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: "6px",
+                    minWidth: 0,
                   }}
                 >
-                  ({String(idx + 1).padStart(2, "0")})
-                </span>
-                <EditableText
-                  as="span"
-                  value={formatLegendValue(photo, idx)}
-                  editable={editable}
-                  onCommit={(val) => commitCaption(photo.id, val)}
-                  style={{
-                    color: "var(--ch-ink)",
-                    overflowWrap: "break-word",
-                    wordBreak: "normal",
-                  }}
-                />
-              </div>
-            ))}
+                  <span
+                    className="font-mono"
+                    style={{
+                      fontSize: "12px",
+                      fontWeight: 500,
+                      color: "var(--ch-ink)",
+                      flexShrink: 0,
+                    }}
+                  >
+                    ({String(idx + 1).padStart(2, "0")})
+                  </span>
+                  <div
+                    style={{
+                      minWidth: 0,
+                      color: "var(--ch-ink)",
+                      overflowWrap: "break-word",
+                      wordBreak: "normal",
+                    }}
+                  >
+                    {exifPart && (
+                      <span className="font-mono" style={{ color: "var(--ch-muted)" }}>
+                        {exifPart}
+                        {cleanDesc || editable ? " — " : ""}
+                      </span>
+                    )}
+                    {(cleanDesc || editable) && (
+                      <EditableText
+                        as="span"
+                        value={cleanDesc}
+                        placeholder="Add caption…"
+                        editable={editable}
+                        onCommit={(val) => commitCaption(photo.id, val)}
+                        style={{ color: "var(--ch-ink)" }}
+                      />
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
           <div
@@ -717,7 +770,7 @@ export function WrappedIndexSpread({
         </div>
       </div>
 
-      {/* Right Page — Tight 3x2 Square Grid (04)–(09) */}
+      {/* Right Page — Square Catalog Grid */}
       <div
         className="yz-page yz-page-right"
         style={{
@@ -741,8 +794,9 @@ export function WrappedIndexSpread({
           }}
         >
           <span>
-            Plates ({String(Math.min(4, catalogPhotos.length)).padStart(2, "0")})–(
-            {String(catalogPhotos.length).padStart(2, "0")})
+            {rightPhotos.length > 0
+              ? `Plates (${String(leftPhotos.length + 1).padStart(2, "0")})–(${String(catalogPhotos.length).padStart(2, "0")})`
+              : "Catalog index"}
           </span>
           <span>{rightFolio}</span>
         </div>
@@ -753,13 +807,13 @@ export function WrappedIndexSpread({
             flex: 1,
             minHeight: 0,
             display: "grid",
-            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-            gridTemplateRows: "repeat(3, minmax(0, 1fr))",
+            gridTemplateColumns: rightGridCols,
+            gridTemplateRows: rightGridRows,
             gap: "10px",
           }}
         >
           {rightPhotos.map((photo, idx) => {
-            const plateNum = idx + 4;
+            const plateNum = leftPhotos.length + idx + 1;
             return (
               <div
                 key={photo.id}
@@ -774,11 +828,10 @@ export function WrappedIndexSpread({
                   background: "#e9e4d8",
                 }}
               >
-                <img
-                  src={photo.url}
-                  alt={formatLegendValue(photo, plateNum - 1)}
-                  style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
-                />
+                {renderImgOrFallback(
+                  photo,
+                  cleanCaptionText(spread.captions[photo.id], photo) || photo.fileName,
+                )}
                 <span
                   className="font-mono"
                   style={{

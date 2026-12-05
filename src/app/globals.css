@@ -128,6 +128,10 @@ body {
   box-shadow: none;
 }
 
+.yz-spread[data-trim="a5"] {
+  aspect-ratio: 1.410 / 1;
+}
+
 .yz-spread[data-trim="a4"] {
   aspect-ratio: 1.414 / 1;
 }
@@ -191,11 +195,24 @@ body {
   filter: url(#yz-duotone-terracotta);
 }
 
+/* Subtle 50% Kodak Portra 400 grade on iPhone frames (never overrides duotone washes) */
+[data-film="portra_50"]
+  img[data-iphone="true"]:not([data-duotone="true"]):not(.yz-duotone-cobalt):not(.yz-duotone-olive):not(.yz-duotone-terracotta) {
+  filter: url(#yz-film-portra50);
+}
+
 /* Inline editable text affordance */
 .yz-editable {
   outline: none;
   border-radius: 2px;
   transition: background-color 120ms ease;
+}
+
+.yz-editable:empty::before {
+  content: attr(data-placeholder);
+  color: currentColor;
+  opacity: 0.48;
+  pointer-events: none;
 }
 
 .yz-editable[contenteditable="true"]:hover {
@@ -275,7 +292,33 @@ body {
   color: var(--studio-bg);
 }
 
+.yz-studio-bar .yz-seg-btn {
+  padding: 0.38rem 0.52rem;
+}
+
+@media (max-width: 1280px) {
+  .yz-studio-bar {
+    height: auto !important;
+    min-height: 44px;
+    flex-wrap: wrap;
+    padding-top: 8px !important;
+    padding-bottom: 8px !important;
+  }
+}
+
 @media (max-width: 900px) {
+  .yz-book-stage {
+    gap: 8px !important;
+  }
+
+  .yz-nav-arrow {
+    display: none !important;
+  }
+
+  .yz-spread-frame {
+    width: 100% !important;
+  }
+
   .yz-spread {
     grid-template-columns: 1fr;
     aspect-ratio: auto !important;
@@ -286,13 +329,28 @@ body {
   }
 
   .yz-page {
-    aspect-ratio: 210 / 297;
+    aspect-ratio: auto;
+    min-height: 380px;
+    height: auto;
+  }
+
+  .yz-crossspine-hero {
+    width: 100% !important;
+  }
+
+  .yz-crossspine-strip {
+    display: none !important;
+  }
+
+  .yz-crossspine-col {
+    width: 100% !important;
+    position: relative !important;
+    padding: 24px 36px 24px 20px !important;
   }
 }
 
-/* Print CSS foundation (upgraded for full-bleed /print/[sessionId] in Checkpoint 4) */
+/* Print CSS foundation (dynamic @page size is supplied by /print/[sessionId]) */
 @page {
-  size: 216mm 303mm;
   margin: 0;
 }
 
@@ -303,6 +361,11 @@ body {
   }
 
   .yz-no-print {
+    display: none !important;
+  }
+
+  .yz-editable:empty::before {
+    content: "" !important;
     display: none !important;
   }
 
@@ -329,7 +392,7 @@ body {
     page-break-after: always;
   }
 
-  .yz-page:last-child {
+  .yz-print-spread:last-child .yz-page:last-child {
     break-after: auto;
     page-break-after: auto;
   }

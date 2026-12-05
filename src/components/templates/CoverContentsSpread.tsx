@@ -1,7 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { EditableText } from "@/components/EditableText";
+import { formatPrintTrim } from "@/lib/schema";
 import { dedupeDateRange, type SpreadTemplateProps } from "./types";
 
 function formatFolio(pageNumber: number): string {
@@ -36,26 +37,25 @@ export function CoverContentsSpread({
   editable = false,
   onUpdateSpread,
 }: SpreadTemplateProps) {
+  const [brokenIds, setBrokenIds] = useState<Record<string, boolean>>({});
+
   const coverPhoto =
     (spread.photoIds[0] ? photosById[spread.photoIds[0]] : undefined) ??
     Object.values(photosById)[0];
 
   const startPage = spread.pageNumberStart ?? 1;
   const coverTitle = spread.headline || issue.title || "Yearzine";
-  const coverSubtitle =
-    spread.subheadline ||
-    issue.subtitle ||
-    "Archive edition · Camera roll annual";
+  const coverSubtitle = (spread.subheadline ?? issue.subtitle ?? "").trim();
 
   const chapterRows = issue.spreads.slice(1);
+  const isCompactTwoColumn = chapterRows.length > 8;
+  const totalPages = issue.spreads.length * 2;
+  const trimLabel = formatPrintTrim(issue.trim);
+  const thesisText = issue.direction.thesis.trim();
 
-  const colophonRows: { label: string; value: string }[] = [
-    { label: "Thesis", value: issue.direction.thesis },
-    { label: "Own world", value: issue.direction.ownWorld },
-    { label: "Story", value: issue.direction.story },
-    { label: "Skeleton", value: issue.direction.skeleton },
-    { label: "Form", value: issue.direction.form },
-  ];
+  const markBroken = (id: string) => {
+    setBrokenIds((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
+  };
 
   return (
     <>
@@ -67,10 +67,12 @@ export function CoverContentsSpread({
           color: "#faf8f3",
         }}
       >
-        {coverPhoto ? (
+        {coverPhoto && !brokenIds[coverPhoto.id] ? (
           <img
             src={coverPhoto.url}
             alt={spread.captions[coverPhoto.id] || coverTitle}
+            data-iphone={coverPhoto.isIphone ? "true" : "false"}
+            onError={() => markBroken(coverPhoto.id)}
             style={{
               position: "absolute",
               inset: 0,
@@ -81,7 +83,23 @@ export function CoverContentsSpread({
               display: "block",
             }}
           />
-        ) : null}
+        ) : (
+          <div
+            className="font-mono"
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: "#1c1b18",
+              color: "#d8d0c1",
+              fontSize: "12px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            Plate unavailable
+          </div>
+        )}
 
         <div
           aria-hidden="true"
@@ -173,22 +191,25 @@ export function CoverContentsSpread({
                 minWidth: 0,
               }}
             >
-              <EditableText
-                as="p"
-                value={coverSubtitle}
-                editable={editable}
-                onCommit={(next) =>
-                  onUpdateSpread?.(spread.id, { subheadline: next })
-                }
-                className="font-sans"
-                style={{
-                  margin: 0,
-                  fontSize: "13px",
-                  fontWeight: 500,
-                  lineHeight: 1.3,
-                  color: "#faf8f3",
-                }}
-              />
+              {coverSubtitle || editable ? (
+                <EditableText
+                  as="p"
+                  value={coverSubtitle}
+                  editable={editable}
+                  placeholder="Add issue subtitle…"
+                  onCommit={(next) =>
+                    onUpdateSpread?.(spread.id, { subheadline: next })
+                  }
+                  className="font-sans"
+                  style={{
+                    margin: 0,
+                    fontSize: "13px",
+                    fontWeight: 500,
+                    lineHeight: 1.3,
+                    color: "#faf8f3",
+                  }}
+                />
+              ) : null}
               <span
                 className="font-mono"
                 style={{
@@ -254,11 +275,21 @@ export function CoverContentsSpread({
           </div>
 
           <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              marginTop: "4px",
-            }}
+            style={
+              isCompactTwoColumn
+                ? {
+                    display: "grid",
+                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                    columnGap: "16px",
+                    alignContent: "start",
+                    marginTop: "4px",
+                  }
+                : {
+                    display: "flex",
+                    flexDirection: "column",
+                    marginTop: "4px",
+                  }
+            }
           >
             {chapterRows.map((item, idx) => {
               const rowPage = item.pageNumberStart ?? idx * 2 + 3;
@@ -272,20 +303,39 @@ export function CoverContentsSpread({
                 rawTitle,
                 item.dateRangeLabel,
               );
+
+              const cleanLabel =
+                item.chapterLabel &&
+                item.chapterLabel.trim().toLowerCase() !==
+                  rowTitle.trim().toLowerCase()
+                  ? item.chapterLabel.trim()
+                  : "";
+              const frameContext =
+                item.photoIds.length > 0
+                  ? `${item.photoIds.length} ${item.photoIds.length === 1 ? "plate" : "plates"}`
+                  : "";
               const rowMeta = dedupeDateRange(
-                [item.chapterLabel, dedupedDate].filter(Boolean).join(" · "),
+                [cleanLabel, dedupedDate || frameContext]
+                  .filter(Boolean)
+                  .join(" · "),
               );
+
+              const stripWidth = isCompactTwoColumn ? 56 : 136;
+              const stripHeight = isCompactTwoColumn ? 22 : 28;
 
               return (
                 <div
                   key={item.id}
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "50px minmax(0, 1fr) 136px",
+                    gridTemplateColumns: isCompactTwoColumn
+                      ? `42px minmax(0, 1fr) ${stripWidth}px`
+                      : `50px minmax(0, 1fr) ${stripWidth}px`,
                     alignItems: "center",
-                    gap: "10px",
-                    padding: "7px 0",
+                    gap: isCompactTwoColumn ? "6px" : "10px",
+                    padding: isCompactTwoColumn ? "4px 0" : "7px 0",
                     borderBottom: "1px solid #d8d0c1",
+                    minWidth: 0,
                   }}
                 >
                   <span
@@ -309,7 +359,7 @@ export function CoverContentsSpread({
                   >
                     <span
                       style={{
-                        fontSize: "13px",
+                        fontSize: isCompactTwoColumn ? "12px" : "13px",
                         fontWeight: 700,
                         lineHeight: 1.2,
                         color: "#141413",
@@ -325,7 +375,7 @@ export function CoverContentsSpread({
                         className="font-mono"
                         style={{
                           fontSize: "12px",
-                          lineHeight: 1.25,
+                          lineHeight: 1.2,
                           color: "#575248",
                           whiteSpace: "nowrap",
                           overflow: "hidden",
@@ -339,17 +389,22 @@ export function CoverContentsSpread({
 
                   <div
                     style={{
-                      width: "136px",
-                      height: "28px",
+                      width: `${stripWidth}px`,
+                      height: `${stripHeight}px`,
                       overflow: "hidden",
                       border: "1px solid #d8d0c1",
                       background: "#eae4d7",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
                     }}
                   >
-                    {rowPhoto ? (
+                    {rowPhoto && !brokenIds[rowPhoto.id] ? (
                       <img
                         src={rowPhoto.thumbUrl || rowPhoto.url}
                         alt={rowTitle}
+                        data-iphone={rowPhoto.isIphone ? "true" : "false"}
+                        onError={() => markBroken(rowPhoto.id)}
                         style={{
                           width: "100%",
                           height: "100%",
@@ -357,7 +412,17 @@ export function CoverContentsSpread({
                           display: "block",
                         }}
                       />
-                    ) : null}
+                    ) : (
+                      <span
+                        className="font-mono"
+                        style={{
+                          fontSize: "12px",
+                          color: "#575248",
+                        }}
+                      >
+                        {isCompactTwoColumn ? "—" : "Plate unavailable"}
+                      </span>
+                    )}
                   </div>
                 </div>
               );
@@ -365,63 +430,49 @@ export function CoverContentsSpread({
           </div>
         </div>
 
-        {/* 5-row Editorial direction colophon */}
-        <div style={{ borderTop: "1.5px solid #141413", paddingTop: "6px" }}>
+        {/* Clean editorial thesis colophon + print metadata */}
+        <div
+          style={{
+            borderTop: "1.5px solid #141413",
+            paddingTop: "10px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px",
+          }}
+        >
+          {thesisText ? (
+            <p
+              className="font-serif"
+              style={{
+                margin: 0,
+                fontStyle: "normal",
+                fontSize: "13px",
+                lineHeight: 1.45,
+                color: "#141413",
+                overflowWrap: "break-word",
+              }}
+            >
+              {thesisText}
+            </p>
+          ) : null}
+
           <div
+            className="font-mono"
             style={{
               display: "flex",
               justifyContent: "space-between",
               alignItems: "center",
-              paddingBottom: "5px",
-              borderBottom: "1px solid #141413",
+              paddingTop: "6px",
+              borderTop: "1px solid #d8d0c1",
               fontSize: "12px",
-              fontWeight: 600,
-              color: "#141413",
+              color: "#575248",
             }}
           >
-            <span>Editorial direction</span>
-            <span className="font-mono" style={{ color: "#575248", fontWeight: 500 }}>
-              {issue.density} · {issue.trim === "us_magazine" ? "US Mag" : "A4"}
+            <span>
+              {totalPages} pages · {issue.spreads.length}{" "}
+              {issue.spreads.length === 1 ? "spread" : "spreads"} · {trimLabel}
             </span>
-          </div>
-
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            {colophonRows.map((row) => (
-              <div
-                key={row.label}
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "92px minmax(0, 1fr)",
-                  gap: "10px",
-                  padding: "4px 0",
-                  borderBottom: "1px solid #e4ddd0",
-                  fontSize: "12px",
-                  lineHeight: 1.3,
-                }}
-              >
-                <span
-                  className="font-mono"
-                  style={{
-                    color: "#575248",
-                    fontWeight: 500,
-                  }}
-                >
-                  {row.label}
-                </span>
-                <span
-                  style={{
-                    color: "#141413",
-                    textAlign: "right",
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                  }}
-                  title={row.value}
-                >
-                  {row.value}
-                </span>
-              </div>
-            ))}
+            <span>{issue.year} archive</span>
           </div>
         </div>
       </div>

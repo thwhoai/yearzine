@@ -1,13 +1,16 @@
 "use client";
 
+import React, { useState } from "react";
+
 import { DuotoneDefs } from "@/components/DuotoneDefs";
-import type {
-  ChapterColor,
-  DensityPreset,
-  IssuePlan,
-  PhotoAsset,
-  SpreadPlan,
-  SpreadTemplate,
+import {
+  formatPrintTrim,
+  type ChapterColor,
+  type DensityPreset,
+  type IssuePlan,
+  type PhotoAsset,
+  type SpreadPlan,
+  type SpreadTemplate,
 } from "@/lib/schema";
 
 interface FlatPlanWallProps {
@@ -74,7 +77,12 @@ export function FlatPlanWall({
   onSelectSpread,
 }: FlatPlanWallProps) {
   const totalPages = issuePlan.spreads.length * 2;
-  const trimAspect = issuePlan.trim === "us_magazine" ? "1.535 / 1" : "1.414 / 1";
+  const trimAspect =
+    issuePlan.trim === "us_magazine"
+      ? "1.535 / 1"
+      : issuePlan.trim === "a4"
+        ? "1.414 / 1"
+        : "1.410 / 1";
   const presentStocks = Array.from(
     new Set(issuePlan.spreads.map((s) => s.chapterColor))
   );
@@ -125,7 +133,7 @@ export function FlatPlanWall({
             }}
           >
             {issuePlan.title} · {totalPages} pages · {issuePlan.spreads.length}{" "}
-            spreads · {issuePlan.trim === "us_magazine" ? "US Mag" : "A4"}
+            spreads · {formatPrintTrim(issuePlan.trim)}
           </p>
         </div>
 
@@ -210,6 +218,7 @@ export function FlatPlanWall({
             >
               {/* Miniature 2-page spread frame */}
               <div
+                data-film={issuePlan.filmStock ?? "portra_50"}
                 style={{
                   position: "relative",
                   width: "100%",
@@ -330,6 +339,55 @@ export function FlatPlanWall({
   );
 }
 
+function MiniThumb({
+  src,
+  isIphone = false,
+  isDuotone = false,
+  className,
+  style,
+}: {
+  src: string;
+  isIphone?: boolean;
+  isDuotone?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  if (!src || failed) {
+    return (
+      <div
+        aria-hidden="true"
+        style={{
+          width: "100%",
+          height: "100%",
+          background: "#EAE4D6",
+          border: "1px solid rgba(22, 21, 19, 0.12)",
+          ...style,
+        }}
+      />
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt=""
+      data-iphone={isIphone ? "true" : "false"}
+      data-duotone={isDuotone ? "true" : "false"}
+      className={className}
+      onError={() => setFailed(true)}
+      style={{
+        width: "100%",
+        height: "100%",
+        objectFit: "cover",
+        display: "block",
+        ...style,
+      }}
+    />
+  );
+}
+
 function MiniSpreadPreview({
   spread,
   thumbs,
@@ -348,11 +406,7 @@ function MiniSpreadPreview({
       <>
         <div style={{ position: "relative", overflow: "hidden" }}>
           {src(0) && (
-            <img
-              src={src(0)}
-              alt=""
-              style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-            />
+            <MiniThumb src={src(0)} isIphone={Boolean(thumbs[0]?.isIphone)} />
           )}
           <span
             className="font-display"
@@ -431,17 +485,14 @@ function MiniSpreadPreview({
       <>
         <div style={{ position: "relative", overflow: "visible" }}>
           {src(0) && (
-            <img
+            <MiniThumb
               src={src(0)}
-              alt=""
+              isIphone={Boolean(thumbs[0]?.isIphone)}
               style={{
                 position: "absolute",
                 inset: 0,
                 width: "122%",
                 maxWidth: "none",
-                height: "100%",
-                objectFit: "cover",
-                display: "block",
               }}
             />
           )}
@@ -470,11 +521,7 @@ function MiniSpreadPreview({
                 overflow: "hidden",
               }}
             >
-              <img
-                src={src(1)}
-                alt=""
-                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-              />
+              <MiniThumb src={src(1)} isIphone={Boolean(thumbs[1]?.isIphone)} />
             </div>
           )}
         </div>
@@ -485,6 +532,10 @@ function MiniSpreadPreview({
   if (spread.template === "giant_month_opener") {
     const openerWord = (spread.chapterLabel || "AUGUST").toUpperCase();
     const splitAt = Math.max(1, Math.floor(openerWord.length / 2));
+    const leftOpenerThumbs =
+      thumbs.length === 2 ? [thumbs[0]] : thumbs.slice(0, 2);
+    const rightOpenerThumbs =
+      thumbs.length === 2 ? [thumbs[1]] : thumbs.slice(2, 4);
     return (
       <>
         <div
@@ -508,8 +559,15 @@ function MiniSpreadPreview({
           >
             {openerWord.slice(0, splitAt)}
           </span>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px" }}>
-            {thumbs.slice(0, 2).map((p) => (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns:
+                leftOpenerThumbs.length === 1 ? "1fr" : "1fr 1fr",
+              gap: "4px",
+            }}
+          >
+            {leftOpenerThumbs.map((p) => (
               <div
                 key={p.id}
                 style={{
@@ -518,11 +576,7 @@ function MiniSpreadPreview({
                   overflow: "hidden",
                 }}
               >
-                <img
-                  src={p.thumbUrl || p.url}
-                  alt=""
-                  style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-                />
+                <MiniThumb src={p.thumbUrl || p.url} isIphone={Boolean(p.isIphone)} />
               </div>
             ))}
           </div>
@@ -548,8 +602,15 @@ function MiniSpreadPreview({
           >
             {openerWord.slice(splitAt)}
           </span>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px" }}>
-            {thumbs.slice(2, 4).map((p) => (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns:
+                rightOpenerThumbs.length === 1 ? "1fr" : "1fr 1fr",
+              gap: "4px",
+            }}
+          >
+            {rightOpenerThumbs.map((p) => (
               <div
                 key={p.id}
                 style={{
@@ -558,11 +619,7 @@ function MiniSpreadPreview({
                   overflow: "hidden",
                 }}
               >
-                <img
-                  src={p.thumbUrl || p.url}
-                  alt=""
-                  style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-                />
+                <MiniThumb src={p.thumbUrl || p.url} isIphone={Boolean(p.isIphone)} />
               </div>
             ))}
           </div>
@@ -584,11 +641,7 @@ function MiniSpreadPreview({
         >
           {src(0) && (
             <div style={{ width: "74%", aspectRatio: "3 / 2", overflow: "hidden" }}>
-              <img
-                src={src(0)}
-                alt=""
-                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-              />
+              <MiniThumb src={src(0)} isIphone={Boolean(thumbs[0]?.isIphone)} />
             </div>
           )}
         </div>
@@ -602,11 +655,7 @@ function MiniSpreadPreview({
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "4px", width: "100%" }}>
             {thumbs.slice(1, 4).map((p) => (
               <div key={p.id} style={{ aspectRatio: "3 / 2", overflow: "hidden" }}>
-                <img
-                  src={p.thumbUrl || p.url}
-                  alt=""
-                  style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-                />
+                <MiniThumb src={p.thumbUrl || p.url} isIphone={Boolean(p.isIphone)} />
               </div>
             ))}
           </div>
@@ -658,15 +707,13 @@ function MiniSpreadPreview({
                   }}
                 >
                   {p && (
-                    <img
+                    <MiniThumb
                       src={p.thumbUrl || p.url}
-                      alt=""
+                      isIphone={Boolean(p.isIphone)}
+                      isDuotone={Boolean(duotoneClass)}
                       className={duotoneClass}
                       style={{
                         width: "34px",
-                        height: "100%",
-                        objectFit: "cover",
-                        display: "block",
                       }}
                     />
                   )}
@@ -687,6 +734,14 @@ function MiniSpreadPreview({
   }
 
   // Default: duotone_month or wrapped_index (food_grid)
+  const leftGallery =
+    thumbs.length <= 4
+      ? thumbs.slice(0, Math.max(1, Math.ceil(thumbs.length / 2)))
+      : thumbs.slice(0, 2);
+  const rightGallery =
+    thumbs.length <= 4
+      ? thumbs.slice(leftGallery.length)
+      : thumbs.slice(2, 8);
   return (
     <>
       <div
@@ -709,14 +764,21 @@ function MiniSpreadPreview({
         >
           {(spread.chapterLabel || "GALLERY").toUpperCase()}
         </span>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", flex: 1 }}>
-          {thumbs.slice(0, 2).map((p) => (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: leftGallery.length === 1 ? "1fr" : "1fr 1fr",
+            gap: "4px",
+            flex: 1,
+          }}
+        >
+          {leftGallery.map((p) => (
             <div key={p.id} style={{ overflow: "hidden", border: "1.5px solid #FAF8F3" }}>
-              <img
+              <MiniThumb
                 src={p.thumbUrl || p.url}
-                alt=""
+                isIphone={Boolean(p.isIphone)}
+                isDuotone={Boolean(duotoneClass)}
                 className={duotoneClass}
-                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
               />
             </div>
           ))}
@@ -726,18 +788,18 @@ function MiniSpreadPreview({
         style={{
           padding: "8px",
           display: "grid",
-          gridTemplateColumns: "repeat(3, 1fr)",
+          gridTemplateColumns:
+            rightGallery.length <= 1
+              ? "1fr"
+              : rightGallery.length === 2
+                ? "1fr 1fr"
+                : "repeat(3, 1fr)",
           gap: "4px",
         }}
       >
-        {thumbs.slice(2, 8).map((p) => (
+        {rightGallery.map((p) => (
           <div key={p.id} style={{ overflow: "hidden", border: "1.5px solid #FAF8F3" }}>
-            <img
-              src={p.thumbUrl || p.url}
-              alt=""
-              className={duotoneClass}
-              style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-            />
+            <MiniThumb src={p.thumbUrl || p.url} className={duotoneClass} />
           </div>
         ))}
       </div>

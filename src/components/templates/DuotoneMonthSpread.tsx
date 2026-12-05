@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { EditableText } from "@/components/EditableText";
 import type { ChapterColor, DuotonePreset, PhotoAsset, SpreadPlan } from "@/lib/schema";
 import { cleanCaptionText, dedupeDateRange, type SpreadTemplateProps } from "./types";
@@ -29,7 +29,7 @@ function getPalette(chapterColor: ChapterColor, duotone: DuotonePreset): Duotone
             ? "Archival olive wash"
             : duotone === "terracotta"
               ? "Burnt terracotta wash"
-              : "Two-ink study",
+              : "",
     };
   }
 
@@ -71,19 +71,15 @@ function formatCoords(photo: PhotoAsset | undefined): string {
     const lonDir = photo.gps.longitude >= 0 ? "E" : "W";
     return `${Math.abs(photo.gps.latitude).toFixed(2)}°${latDir} ${Math.abs(photo.gps.longitude).toFixed(2)}°${lonDir}`;
   }
-  return photo?.locationLabel ?? "—";
+  return photo?.locationLabel ?? "";
 }
 
-function getPlateCaption(spread: SpreadPlan, photo: PhotoAsset): string {
-  return cleanCaptionText(spread.captions[photo.id], photo);
-}
-
-function getTableSubject(spread: SpreadPlan, photo: PhotoAsset, index: number): string {
-  return (
-    cleanCaptionText(spread.captions[photo.id], photo) ||
-    photo.locationLabel ||
-    `Plate ${String(index + 1).padStart(2, "0")}`
-  );
+function getCleanSubject(spread: SpreadPlan, photo: PhotoAsset): string {
+  const cleaned = cleanCaptionText(spread.captions[photo.id], photo);
+  if (!cleaned || /^(Plate|Frame)\s*\d+$/i.test(cleaned)) {
+    return "";
+  }
+  return cleaned;
 }
 
 export function DuotoneMonthSpread({
@@ -93,6 +89,8 @@ export function DuotoneMonthSpread({
   editable = false,
   onUpdateSpread,
 }: SpreadTemplateProps) {
+  const [failedIds, setFailedIds] = useState<Record<string, boolean>>({});
+
   const photos = spread.photoIds
     .map((id) => photosById[id])
     .filter((p): p is PhotoAsset => Boolean(p));
@@ -107,40 +105,108 @@ export function DuotoneMonthSpread({
   const leftFolio = `p. ${String(pageStart).padStart(2, "0")}`;
   const rightFolio = `p. ${String(pageStart + 1).padStart(2, "0")}`;
   const headerDateLabel = dedupeDateRange(spread.dateRangeLabel);
+  const subheadlineText = spread.subheadline?.trim() ?? "";
+  const noteText = spread.note?.trim() ?? "";
+
+  const firstFive = photos.slice(0, 5);
+  const hasAnyLocation = firstFive.some((p) => Boolean(p.gps || p.locationLabel));
+  const hasRealSubjects = firstFive.some((p) => Boolean(getCleanSubject(spread, p)));
+
+  const markFailed = (photoId: string) => {
+    setFailedIds((prev) => (prev[photoId] ? prev : { ...prev, [photoId]: true }));
+  };
 
   const commitCaption = (photoId: string, caption: string) => {
     onUpdateSpread?.(spread.id, { captionUpdate: { photoId, caption } });
   };
 
-  const renderPlateCaption = (photo: PhotoAsset, plateNum: number) => {
-    const desc = getPlateCaption(spread, photo);
+  const renderBadge = (plateNum: number) => (
+    <span
+      className="font-mono"
+      style={{
+        position: "absolute",
+        top: "6px",
+        left: "6px",
+        background: "#faf8f3",
+        color: palette.ink,
+        fontSize: "12px",
+        fontWeight: 500,
+        lineHeight: 1,
+        padding: "3px 5px",
+        border: `1px solid ${palette.softRule}`,
+      }}
+    >
+      ({String(plateNum).padStart(2, "0")})
+    </span>
+  );
+
+  const renderImageOrFallback = (photo: PhotoAsset, altText: string) => {
+    if (failedIds[photo.id]) {
+      return (
+        <div
+          className="font-mono"
+          style={{
+            width: "100%",
+            height: "100%",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            background: "#efeae0",
+            color: "#575248",
+            fontSize: "12px",
+            padding: "8px",
+            textAlign: "center",
+          }}
+        >
+          Plate unavailable
+        </div>
+      );
+    }
+    const isIphone = Boolean((photo as PhotoAsset & { isIphone?: boolean }).isIphone);
+    return (
+      <img
+        src={photo.url}
+        alt={altText}
+        className={duotoneClass}
+        data-iphone={isIphone ? "true" : "false"}
+        data-duotone={duotoneClass ? "true" : "false"}
+        onError={() => markFailed(photo.id)}
+        style={{
+          display: "block",
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+        }}
+      />
+    );
+  };
+
+  const renderRightCaption = (photo: PhotoAsset) => {
+    const desc = getCleanSubject(spread, photo);
+    if (!desc && !editable) return null;
     return (
       <figcaption
         className="font-mono"
         style={{
-          display: "flex",
-          alignItems: "baseline",
-          gap: "6px",
           fontSize: "12px",
           lineHeight: 1.3,
           flexShrink: 0,
         }}
       >
-        <span style={{ fontWeight: 500, flexShrink: 0 }}>
-          ({String(plateNum).padStart(2, "0")})
-        </span>
-        {desc && (
-          <EditableText
-            as="span"
-            value={desc}
-            editable={editable}
-            onCommit={(val) => commitCaption(photo.id, val)}
-            style={{ color: palette.ink }}
-          />
-        )}
+        <EditableText
+          as="span"
+          value={desc}
+          placeholder="Add caption…"
+          editable={editable}
+          onCommit={(val) => commitCaption(photo.id, val)}
+          style={{ color: palette.ink }}
+        />
       </figcaption>
     );
   };
+
+  const leadDesc = leadPhoto ? getCleanSubject(spread, leadPhoto) : "";
+  const leadCoords = formatCoords(leadPhoto);
 
   return (
     <>
@@ -169,8 +235,8 @@ export function DuotoneMonthSpread({
             fontWeight: 500,
           }}
         >
-          <span>{headerDateLabel || "Duotone study"}</span>
-          <span style={{ color: palette.muted }}>Two-ink monograph</span>
+          <span>{headerDateLabel || spread.chapterLabel || ""}</span>
+          {subheadlineText && <span style={{ color: palette.muted }}>{subheadlineText}</span>}
         </div>
 
         <div
@@ -229,8 +295,10 @@ export function DuotoneMonthSpread({
               flexShrink: 0,
             }}
           >
-            <span>{formatCoords(leadPhoto)}</span>
-            <span style={{ color: palette.muted }}>{palette.washLabel}</span>
+            {leadCoords && <span>{leadCoords}</span>}
+            {spread.duotone !== "none" && (
+              <span style={{ color: palette.muted }}>{palette.washLabel}</span>
+            )}
           </div>
         </div>
 
@@ -247,6 +315,7 @@ export function DuotoneMonthSpread({
           >
             <div
               style={{
+                position: "relative",
                 flex: 1,
                 minHeight: 0,
                 width: "100%",
@@ -255,127 +324,168 @@ export function DuotoneMonthSpread({
                 background: "#e9e4d8",
               }}
             >
-              <img
-                src={leadPhoto.url}
-                alt={getTableSubject(spread, leadPhoto, 0)}
-                className={duotoneClass}
-                style={{
-                  display: "block",
-                  width: "100%",
-                  height: "100%",
-                  objectFit: "cover",
-                }}
-              />
+              {renderImageOrFallback(leadPhoto, leadDesc || leadPhoto.fileName)}
+              {renderBadge(1)}
             </div>
-            {renderPlateCaption(leadPhoto, 1)}
+            {(leadDesc || editable) && (
+              <figcaption
+                className="font-mono"
+                style={{
+                  fontSize: "12px",
+                  lineHeight: 1.3,
+                  flexShrink: 0,
+                }}
+              >
+                <EditableText
+                  as="span"
+                  value={leadDesc}
+                  placeholder="Add caption…"
+                  editable={editable}
+                  onCommit={(val) => commitCaption(leadPhoto.id, val)}
+                  style={{ color: palette.ink }}
+                />
+              </figcaption>
+            )}
           </figure>
         )}
 
-        {/* Hairline EXIF Specification Table */}
+        {/* Hairline EXIF Specification Table or Compact Contact Timestamps Strip */}
         <div style={{ marginTop: "12px", flexShrink: 0 }}>
-          <table
-            className="font-mono"
-            style={{
-              width: "100%",
-              borderCollapse: "collapse",
-              fontSize: "12px",
-              lineHeight: 1.25,
-              color: palette.ink,
-            }}
-          >
-            <thead>
-              <tr>
-                <th
-                  style={{
-                    textAlign: "left",
-                    fontWeight: 500,
-                    padding: "4px 6px 4px 0",
-                    borderTop: `1px solid ${palette.rule}`,
-                    borderBottom: `1px solid ${palette.rule}`,
-                  }}
-                >
-                  Frame
-                </th>
-                <th
-                  style={{
-                    textAlign: "left",
-                    fontWeight: 500,
-                    padding: "4px 6px 4px 0",
-                    borderTop: `1px solid ${palette.rule}`,
-                    borderBottom: `1px solid ${palette.rule}`,
-                  }}
-                >
-                  Subject
-                </th>
-                <th
-                  style={{
-                    textAlign: "left",
-                    fontWeight: 500,
-                    padding: "4px 12px 4px 0",
-                    borderTop: `1px solid ${palette.rule}`,
-                    borderBottom: `1px solid ${palette.rule}`,
-                  }}
-                >
-                  Timestamp
-                </th>
-                <th
-                  style={{
-                    textAlign: "right",
-                    fontWeight: 500,
-                    padding: "4px 0",
-                    borderTop: `1px solid ${palette.rule}`,
-                    borderBottom: `1px solid ${palette.rule}`,
-                  }}
-                >
-                  Location
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {photos.slice(0, 5).map((photo, index) => {
-                const isLast = index === Math.min(photos.length, 5) - 1;
-                const rowBorder = isLast
-                  ? `1px solid ${palette.rule}`
-                  : `1px solid ${palette.softRule}`;
-                return (
-                  <tr key={photo.id}>
-                    <td style={{ padding: "4px 6px 4px 0", borderBottom: rowBorder }}>
-                      {String(index + 1).padStart(2, "0")}
-                    </td>
-                    <td style={{ padding: "4px 6px 4px 0", borderBottom: rowBorder }}>
-                      <EditableText
-                        as="span"
-                        value={getTableSubject(spread, photo, index)}
-                        editable={editable}
-                        onCommit={(val) => commitCaption(photo.id, val)}
-                      />
-                    </td>
-                    <td
+          {hasRealSubjects || editable ? (
+            <table
+              className="font-mono"
+              style={{
+                width: "100%",
+                borderCollapse: "collapse",
+                fontSize: "12px",
+                lineHeight: 1.25,
+                color: palette.ink,
+              }}
+            >
+              <thead>
+                <tr>
+                  <th
+                    style={{
+                      textAlign: "left",
+                      fontWeight: 500,
+                      padding: "4px 6px 4px 0",
+                      borderTop: `1px solid ${palette.rule}`,
+                      borderBottom: `1px solid ${palette.rule}`,
+                    }}
+                  >
+                    Frame
+                  </th>
+                  <th
+                    style={{
+                      textAlign: "left",
+                      fontWeight: 500,
+                      padding: "4px 6px 4px 0",
+                      borderTop: `1px solid ${palette.rule}`,
+                      borderBottom: `1px solid ${palette.rule}`,
+                    }}
+                  >
+                    Subject
+                  </th>
+                  <th
+                    style={{
+                      textAlign: hasAnyLocation ? "left" : "right",
+                      fontWeight: 500,
+                      padding: hasAnyLocation ? "4px 12px 4px 0" : "4px 0",
+                      borderTop: `1px solid ${palette.rule}`,
+                      borderBottom: `1px solid ${palette.rule}`,
+                    }}
+                  >
+                    Timestamp
+                  </th>
+                  {hasAnyLocation && (
+                    <th
                       style={{
-                        padding: "4px 12px 4px 0",
-                        borderBottom: rowBorder,
-                        color: palette.muted,
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {[photo.dateStamp, photo.timeStamp].filter(Boolean).join(" · ") || "—"}
-                    </td>
-                    <td
-                      style={{
-                        padding: "4px 0",
-                        borderBottom: rowBorder,
                         textAlign: "right",
-                        color: palette.muted,
-                        whiteSpace: "nowrap",
+                        fontWeight: 500,
+                        padding: "4px 0",
+                        borderTop: `1px solid ${palette.rule}`,
+                        borderBottom: `1px solid ${palette.rule}`,
                       }}
                     >
-                      {formatCoords(photo)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      Location
+                    </th>
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {firstFive.map((photo, index) => {
+                  const isLast = index === firstFive.length - 1;
+                  const rowBorder = isLast
+                    ? `1px solid ${palette.rule}`
+                    : `1px solid ${palette.softRule}`;
+                  const cleanSubject = getCleanSubject(spread, photo);
+                  const coords = formatCoords(photo);
+                  return (
+                    <tr key={photo.id}>
+                      <td style={{ padding: "4px 6px 4px 0", borderBottom: rowBorder }}>
+                        {String(index + 1).padStart(2, "0")}
+                      </td>
+                      <td style={{ padding: "4px 6px 4px 0", borderBottom: rowBorder }}>
+                        <EditableText
+                          as="span"
+                          value={cleanSubject}
+                          placeholder="Add visual note…"
+                          editable={editable}
+                          onCommit={(val) => commitCaption(photo.id, val)}
+                        />
+                      </td>
+                      <td
+                        style={{
+                          padding: hasAnyLocation ? "4px 12px 4px 0" : "4px 0",
+                          borderBottom: rowBorder,
+                          color: palette.muted,
+                          whiteSpace: "nowrap",
+                          textAlign: hasAnyLocation ? "left" : "right",
+                        }}
+                      >
+                        {[photo.dateStamp, photo.timeStamp].filter(Boolean).join(" · ") || "—"}
+                      </td>
+                      {hasAnyLocation && (
+                        <td
+                          style={{
+                            padding: "4px 0",
+                            borderBottom: rowBorder,
+                            textAlign: "right",
+                            color: palette.muted,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {coords}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : (
+            <div
+              className="font-mono"
+              style={{
+                borderTop: `1px solid ${palette.rule}`,
+                borderBottom: `1px solid ${palette.rule}`,
+                padding: "6px 0",
+                fontSize: "12px",
+                lineHeight: 1.35,
+                color: palette.ink,
+              }}
+            >
+              <span style={{ fontWeight: 500, marginRight: "8px" }}>Contact timestamps</span>
+              <span style={{ color: palette.muted }}>
+                {firstFive
+                  .map((p, idx) => {
+                    const stamp = p.timeStamp || p.dateStamp || "—";
+                    return `(${String(idx + 1).padStart(2, "0")}) ${stamp}`;
+                  })
+                  .join(" · ")}
+              </span>
+            </div>
+          )}
 
           <div
             className="font-mono"
@@ -389,7 +499,7 @@ export function DuotoneMonthSpread({
             }}
           >
             <span>{leftFolio}</span>
-            <span>{spread.subheadline ?? "Archival duotone study"}</span>
+            {subheadlineText && <span>{subheadlineText}</span>}
           </div>
         </div>
       </div>
@@ -451,23 +561,23 @@ export function DuotoneMonthSpread({
             >
               <div
                 style={{
+                  position: "relative",
                   flex: 1,
                   minHeight: 0,
                   overflow: "hidden",
                   border: `1px solid ${palette.softRule}`,
                 }}
               >
-                <img
-                  src={contactPhotos[0].url}
-                  alt={getTableSubject(spread, contactPhotos[0], 1)}
-                  className={duotoneClass}
-                  style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
-                />
+                {renderImageOrFallback(
+                  contactPhotos[0],
+                  getCleanSubject(spread, contactPhotos[0]) || contactPhotos[0].fileName,
+                )}
+                {renderBadge(2)}
               </div>
-              {renderPlateCaption(contactPhotos[0], 2)}
+              {renderRightCaption(contactPhotos[0])}
             </figure>
 
-            {/* Colophon Note + (03) */}
+            {/* Optional Note + (03) */}
             <div
               style={{
                 gridColumn: "8 / 13",
@@ -478,27 +588,27 @@ export function DuotoneMonthSpread({
                 minHeight: 0,
               }}
             >
-              <div
-                style={{
-                  borderTop: `1px solid ${palette.rule}`,
-                  borderBottom: `1px solid ${palette.softRule}`,
-                  padding: "7px 0",
-                  fontSize: "12px",
-                  lineHeight: 1.4,
-                  color: palette.ink,
-                }}
-              >
-                <EditableText
-                  as="p"
-                  value={
-                    spread.note ??
-                    "Mixed-light camera frames unified under a single archival duotone wash."
-                  }
-                  editable={editable}
-                  onCommit={(note) => onUpdateSpread?.(spread.id, { note })}
-                  style={{ margin: 0 }}
-                />
-              </div>
+              {(noteText || editable) && (
+                <div
+                  style={{
+                    borderTop: `1px solid ${palette.rule}`,
+                    borderBottom: `1px solid ${palette.softRule}`,
+                    padding: "7px 0",
+                    fontSize: "12px",
+                    lineHeight: 1.4,
+                    color: palette.ink,
+                  }}
+                >
+                  <EditableText
+                    as="p"
+                    value={spread.note ?? ""}
+                    placeholder="Add chapter note…"
+                    editable={editable}
+                    onCommit={(note) => onUpdateSpread?.(spread.id, { note })}
+                    style={{ margin: 0 }}
+                  />
+                </div>
+              )}
 
               <figure
                 style={{
@@ -512,20 +622,20 @@ export function DuotoneMonthSpread({
               >
                 <div
                   style={{
+                    position: "relative",
                     flex: 1,
                     minHeight: 0,
                     overflow: "hidden",
                     border: `1px solid ${palette.softRule}`,
                   }}
                 >
-                  <img
-                    src={contactPhotos[1].url}
-                    alt={getTableSubject(spread, contactPhotos[1], 2)}
-                    className={duotoneClass}
-                    style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
-                  />
+                  {renderImageOrFallback(
+                    contactPhotos[1],
+                    getCleanSubject(spread, contactPhotos[1]) || contactPhotos[1].fileName,
+                  )}
+                  {renderBadge(3)}
                 </div>
-                {renderPlateCaption(contactPhotos[1], 3)}
+                {renderRightCaption(contactPhotos[1])}
               </figure>
             </div>
 
@@ -542,20 +652,20 @@ export function DuotoneMonthSpread({
             >
               <div
                 style={{
+                  position: "relative",
                   flex: 1,
                   minHeight: 0,
                   overflow: "hidden",
                   border: `1px solid ${palette.softRule}`,
                 }}
               >
-                <img
-                  src={contactPhotos[2].url}
-                  alt={getTableSubject(spread, contactPhotos[2], 3)}
-                  className={duotoneClass}
-                  style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
-                />
+                {renderImageOrFallback(
+                  contactPhotos[2],
+                  getCleanSubject(spread, contactPhotos[2]) || contactPhotos[2].fileName,
+                )}
+                {renderBadge(4)}
               </div>
-              {renderPlateCaption(contactPhotos[2], 4)}
+              {renderRightCaption(contactPhotos[2])}
             </figure>
 
             {/* (05) Bottom Right */}
@@ -571,20 +681,20 @@ export function DuotoneMonthSpread({
             >
               <div
                 style={{
+                  position: "relative",
                   flex: 1,
                   minHeight: 0,
                   overflow: "hidden",
                   border: `1px solid ${palette.softRule}`,
                 }}
               >
-                <img
-                  src={contactPhotos[3].url}
-                  alt={getTableSubject(spread, contactPhotos[3], 4)}
-                  className={duotoneClass}
-                  style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
-                />
+                {renderImageOrFallback(
+                  contactPhotos[3],
+                  getCleanSubject(spread, contactPhotos[3]) || contactPhotos[3].fileName,
+                )}
+                {renderBadge(5)}
               </div>
-              {renderPlateCaption(contactPhotos[3], 5)}
+              {renderRightCaption(contactPhotos[3])}
             </figure>
           </div>
         ) : (
@@ -598,26 +708,26 @@ export function DuotoneMonthSpread({
               gap: "14px",
             }}
           >
-            <div
-              style={{
-                borderTop: `1px solid ${palette.rule}`,
-                borderBottom: `1px solid ${palette.softRule}`,
-                padding: "8px 0",
-                fontSize: "13px",
-                lineHeight: 1.45,
-              }}
-            >
-              <EditableText
-                as="p"
-                value={
-                  spread.note ??
-                  "Mixed-light camera frames unified under a single archival duotone wash."
-                }
-                editable={editable}
-                onCommit={(note) => onUpdateSpread?.(spread.id, { note })}
-                style={{ margin: 0 }}
-              />
-            </div>
+            {(noteText || editable) && (
+              <div
+                style={{
+                  borderTop: `1px solid ${palette.rule}`,
+                  borderBottom: `1px solid ${palette.softRule}`,
+                  padding: "8px 0",
+                  fontSize: "13px",
+                  lineHeight: 1.45,
+                }}
+              >
+                <EditableText
+                  as="p"
+                  value={spread.note ?? ""}
+                  placeholder="Add chapter note…"
+                  editable={editable}
+                  onCommit={(note) => onUpdateSpread?.(spread.id, { note })}
+                  style={{ margin: 0 }}
+                />
+              </div>
+            )}
 
             <div
               style={{
@@ -641,20 +751,20 @@ export function DuotoneMonthSpread({
                 >
                   <div
                     style={{
+                      position: "relative",
                       flex: 1,
                       minHeight: 0,
                       overflow: "hidden",
                       border: `1px solid ${palette.softRule}`,
                     }}
                   >
-                    <img
-                      src={photo.url}
-                      alt={getTableSubject(spread, photo, idx + 1)}
-                      className={duotoneClass}
-                      style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
-                    />
+                    {renderImageOrFallback(
+                      photo,
+                      getCleanSubject(spread, photo) || photo.fileName,
+                    )}
+                    {renderBadge(idx + 2)}
                   </div>
-                  {renderPlateCaption(photo, idx + 2)}
+                  {renderRightCaption(photo)}
                 </figure>
               ))}
             </div>

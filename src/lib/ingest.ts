@@ -14,7 +14,21 @@ export interface RawPhotoInput {
   buffer: Buffer;
   /** Optional pre-hosted public URL (e.g. /demo-photos/01.jpg). */
   publicUrl?: string;
+  /** Optional upstream camera-model hint (e.g. Google Photos Picker mediaFileMetadata). */
+  isIphone?: boolean;
 }
+
+export interface SkippedPhotoItem {
+  fileName: string;
+  reason: string;
+}
+
+export interface IngestPhotoReport {
+  assets: PhotoAsset[];
+  skipped: SkippedPhotoItem[];
+}
+
+const INGEST_CONCURRENCY = 12;
 
 /** Format ISO timestamp deterministically as DD/MM/YY. */
 function formatDateStamp(iso: string | null): string | null {
@@ -46,28 +60,26 @@ function getMonthIndex(iso: string | null): number | null {
 
 /**
  * Computes a 64-bit horizontal gradient perceptual dHash (16 hex chars)
- * from a 9x8 grayscale resize.
+ * and sharpness/luma metrics directly from the small auto-oriented 512px buffer.
  */
-async function computeDHashAndClarity(buffer: Buffer): Promise<{
+async function computeDHashAndClarityFromThumb(thumbBuffer: Buffer): Promise<{
   dHash: string | null;
   clarityScore: number;
   meanLuma: number;
-  width: number | null;
-  height: number | null;
 }> {
   try {
-    const rotated = sharp(buffer).rotate();
-    const meta = await rotated.metadata();
-    const width = meta.width ?? null;
-    const height = meta.height ?? null;
-
-    // 9x8 grayscale for 64-bit horizontal gradient dHash
-    const { data: gray9x8 } = await sharp(buffer)
-      .rotate()
-      .grayscale()
-      .resize(9, 8, { fit: "fill" })
-      .raw()
-      .toBuffer({ resolveWithObject: true });
+    const [{ data: gray9x8 }, { data: gray128 }] = await Promise.all([
+      sharp(thumbBuffer)
+        .grayscale()
+        .resize(9, 8, { fit: "fill" })
+        .raw()
+        .toBuffer({ resolveWithObject: true }),
+      sharp(thumbBuffer)
+        .grayscale()
+        .resize(128, 128, { fit: "fill" })
+        .raw()
+        .toBuffer({ resolveWithObject: true }),
+    ]);
 
     let bits = "";
     for (let y = 0; y < 8; y++) {
@@ -81,14 +93,6 @@ async function computeDHashAndClarity(buffer: Buffer): Promise<{
     for (let i = 0; i < 64; i += 4) {
       hex += Number.parseInt(bits.slice(i, i + 4), 2).toString(16);
     }
-
-    // Estimate sharpness/clarity via 128x128 gradient energy + luma stats.
-    const { data: gray128 } = await sharp(buffer)
-      .rotate()
-      .grayscale()
-      .resize(128, 128, { fit: "fill" })
-      .raw()
-      .toBuffer({ resolveWithObject: true });
 
     let lumaSum = 0;
     let edgeSum = 0;
@@ -105,14 +109,12 @@ async function computeDHashAndClarity(buffer: Buffer): Promise<{
     const avgEdge = edgeSum / Math.max(1, len);
     const clarityScore = Math.max(0, Math.min(100, Math.round(avgEdge * 3.8)));
 
-    return { dHash: hex, clarityScore, meanLuma, width, height };
+    return { dHash: hex, clarityScore, meanLuma };
   } catch {
     return {
       dHash: null,
       clarityScore: 50,
       meanLuma: 128,
-      width: null,
-      height: null,
     };
   }
 }
@@ -128,82 +130,128 @@ export function hammingDistanceHex(a: string, b: string): number {
   return dist;
 }
 
+async function processSinglePhoto(
+  file: RawPhotoInput,
+  sessionId: string,
+  originalsDir: string,
+  thumbsDir: string,
+): Promise<PhotoAsset> {
+  const id =
+    file.id ??
+    `${path.parse(file.fileName).name.replace(/[^a-zA-Z0-9_-]/g, "") || "photo"}-${crypto.randomBytes(3).toString("hex")}`;
+
+  const [exif, meta, thumbBuffer] = await Promise.all([
+    extractPhotoMetadata(file.buffer, file.fileName),
+    sharp(file.buffer).metadata(),
+    sharp(file.buffer)
+      .rotate()
+      .resize({
+        width: 512,
+        height: 512,
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      .jpeg({ quality: 76, mozjpeg: true })
+      .toBuffer(),
+  ]);
+
+  const thumbPath = path.join(thumbsDir, `${id}.jpg`);
+  const origWritePromise = file.publicUrl
+    ? Promise.resolve()
+    : (async () => {
+        const origPath = path.join(originalsDir, `${id}.jpg`);
+        if (file.mimeType === "image/jpeg" || file.mimeType === "image/jpg") {
+          await fs.writeFile(origPath, file.buffer);
+        } else {
+          await sharp(file.buffer)
+            .rotate()
+            .jpeg({ quality: 92, mozjpeg: true })
+            .toFile(origPath);
+        }
+      })();
+
+  const [visual] = await Promise.all([
+    computeDHashAndClarityFromThumb(thumbBuffer),
+    fs.writeFile(thumbPath, thumbBuffer),
+    origWritePromise,
+  ]);
+
+  const orientation = meta.orientation ?? exif.orientation;
+  const swapAxes = orientation !== null && orientation >= 5 && orientation <= 8;
+  const rawW = meta.width ?? exif.width;
+  const rawH = meta.height ?? exif.height;
+  const width = swapAxes ? rawH : rawW;
+  const height = swapAxes ? rawW : rawH;
+  const aspectRatio =
+    width && height ? Number((width / height).toFixed(3)) : null;
+
+  return {
+    id,
+    fileName: file.fileName,
+    mimeType: "image/jpeg",
+    url:
+      file.publicUrl ??
+      `/api/sessions/${encodeURIComponent(sessionId)}/photos/${encodeURIComponent(id)}?variant=orig`,
+    thumbUrl: `/api/sessions/${encodeURIComponent(sessionId)}/photos/${encodeURIComponent(id)}?variant=thumb`,
+    capturedAt: exif.capturedAt,
+    dateStamp: formatDateStamp(exif.capturedAt),
+    timeStamp: formatTimeStamp(exif.capturedAt),
+    monthIndex: getMonthIndex(exif.capturedAt),
+    gps: exif.gps,
+    locationLabel: resolveLocationLabel(exif.gps),
+    width,
+    height,
+    aspectRatio,
+    orientation,
+    perceptualHash: visual.dHash,
+    burstGroupId: null,
+    clarityScore: visual.clarityScore,
+    meanLuma: visual.meanLuma,
+    isIphone: Boolean(file.isIphone || exif.isIphone),
+  };
+}
+
 /**
- * Deterministic photo ingestion: EXIF parse, orientation-aware dimensions,
- * 512px thumbnail creation, perceptual dHash, offline city lookup,
+ * Parallel bounded photo ingestion (CONCURRENCY = 8) with per-file resilience:
+ * single-decode 512px thumb generation, dHash/clarity from thumb, offline city lookup,
  * chronological sorting, and burst-group detection.
  */
-export async function ingestPhotoBuffers(
+export async function ingestPhotoBuffersWithReport(
   files: RawPhotoInput[],
   sessionId: string,
   sessionDir: string,
-): Promise<PhotoAsset[]> {
+): Promise<IngestPhotoReport> {
   const originalsDir = path.join(sessionDir, "originals");
   const thumbsDir = path.join(sessionDir, "thumbs");
   await fs.mkdir(originalsDir, { recursive: true });
   await fs.mkdir(thumbsDir, { recursive: true });
 
   const assets: PhotoAsset[] = [];
+  const skipped: SkippedPhotoItem[] = [];
 
-  for (const file of files) {
-    const id =
-      file.id ??
-      `${path.parse(file.fileName).name.replace(/[^a-zA-Z0-9_-]/g, "")}-${crypto.randomBytes(3).toString("hex")}`;
-
-    const [exif, visual] = await Promise.all([
-      extractPhotoMetadata(file.buffer, file.fileName),
-      computeDHashAndClarity(file.buffer),
-    ]);
-
-    const thumbPath = path.join(thumbsDir, `${id}.jpg`);
-    await sharp(file.buffer)
-      .rotate()
-      .resize({ width: 512, height: 512, fit: "inside", withoutEnlargement: true })
-      .jpeg({ quality: 76, mozjpeg: true })
-      .toFile(thumbPath);
-
-    if (!file.publicUrl) {
-      const origPath = path.join(originalsDir, `${id}.jpg`);
-      // Preserve full resolution while normalizing container formats (e.g. PNG/WebP -> JPEG or keep original).
-      if (file.mimeType === "image/jpeg" || file.mimeType === "image/jpg") {
-        await fs.writeFile(origPath, file.buffer);
-      } else {
-        await sharp(file.buffer)
-          .rotate()
-          .jpeg({ quality: 92, mozjpeg: true })
-          .toFile(origPath);
+  let cursor = 0;
+  const workerCount = Math.min(INGEST_CONCURRENCY, Math.max(1, files.length));
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < files.length) {
+        const idx = cursor++;
+        const file = files[idx];
+        try {
+          const asset = await processSinglePhoto(
+            file,
+            sessionId,
+            originalsDir,
+            thumbsDir,
+          );
+          assets.push(asset);
+        } catch (err) {
+          const reason =
+            err instanceof Error ? err.message : "Unsupported or unreadable image";
+          skipped.push({ fileName: file.fileName, reason });
+        }
       }
-    }
-
-    const width = visual.width ?? exif.width;
-    const height = visual.height ?? exif.height;
-    const aspectRatio =
-      width && height ? Number((width / height).toFixed(3)) : null;
-
-    assets.push({
-      id,
-      fileName: file.fileName,
-      mimeType: "image/jpeg",
-      url:
-        file.publicUrl ??
-        `/api/sessions/${encodeURIComponent(sessionId)}/photos/${encodeURIComponent(id)}?variant=orig`,
-      thumbUrl: `/api/sessions/${encodeURIComponent(sessionId)}/photos/${encodeURIComponent(id)}?variant=thumb`,
-      capturedAt: exif.capturedAt,
-      dateStamp: formatDateStamp(exif.capturedAt),
-      timeStamp: formatTimeStamp(exif.capturedAt),
-      monthIndex: getMonthIndex(exif.capturedAt),
-      gps: exif.gps,
-      locationLabel: resolveLocationLabel(exif.gps),
-      width,
-      height,
-      aspectRatio,
-      orientation: exif.orientation,
-      perceptualHash: visual.dHash,
-      burstGroupId: null,
-      clarityScore: visual.clarityScore,
-      meanLuma: visual.meanLuma,
-    });
-  }
+    }),
+  );
 
   // Sort chronologically (null dates last, tie-broken by fileName).
   assets.sort((a, b) => {
@@ -244,5 +292,18 @@ export async function ingestPhotoBuffers(
     }
   }
 
+  return { assets, skipped };
+}
+
+export async function ingestPhotoBuffers(
+  files: RawPhotoInput[],
+  sessionId: string,
+  sessionDir: string,
+): Promise<PhotoAsset[]> {
+  const { assets } = await ingestPhotoBuffersWithReport(
+    files,
+    sessionId,
+    sessionDir,
+  );
   return assets;
 }

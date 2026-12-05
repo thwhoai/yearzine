@@ -7,8 +7,9 @@ import type { PhotoAsset } from "@/lib/schema";
 const GSI_SCRIPT_SRC = "https://accounts.google.com/gsi/client";
 const PICKER_SCOPE =
   "https://www.googleapis.com/auth/photospicker.mediaitems.readonly";
-const CLIENT_ID_STORAGE_KEY = "yearzine_google_client_id";
 const POLL_INTERVAL_MS = 2500;
+const POLL_TIMEOUT_MS = 10 * 60 * 1000;
+const STREAM_INACTIVITY_TIMEOUT_MS = 25_000;
 const ENV_GOOGLE_CLIENT_ID = (
   process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? ""
 ).trim();
@@ -54,6 +55,29 @@ type ModalPhase =
   | "creating_session"
   | "picking"
   | "importing";
+
+type ImportStreamEvent =
+  | {
+      type: "heartbeat";
+    }
+  | {
+      type: "progress";
+      phase: "downloading" | "ingesting";
+      current: number;
+      total: number;
+    }
+  | {
+      type: "complete";
+      sessionId: string;
+      photos: PhotoAsset[];
+      truncatedCount?: number;
+      skippedCount?: number;
+    }
+  | {
+      type: "error";
+      message: string;
+      status?: number;
+    };
 
 export interface GooglePhotosPickerModalProps {
   open: boolean;
@@ -124,6 +148,14 @@ export function GooglePhotosPickerModal({
   onClose,
   onImported,
 }: GooglePhotosPickerModalProps) {
+  useEffect(() => {
+    try {
+      window.localStorage.removeItem("yearzine_google_client_id");
+    } catch {
+      // Ignore storage errors in restricted environments.
+    }
+  }, []);
+
   if (!open) return null;
   return (
     <GooglePhotosPickerModalInner
@@ -140,11 +172,10 @@ function GooglePhotosPickerModalInner({
   onClose: () => void;
   onImported: (sessionId: string, photos: PhotoAsset[]) => void;
 }) {
-  const [storedClientId, setStoredClientId] = useState<string>(() => {
-    if (ENV_GOOGLE_CLIENT_ID) return ENV_GOOGLE_CLIENT_ID;
-    if (typeof window === "undefined") return "";
-    return window.localStorage.getItem(CLIENT_ID_STORAGE_KEY) ?? "";
-  });
+  const [clientId, setClientId] = useState<string>(ENV_GOOGLE_CLIENT_ID);
+  const [loadingConfig, setLoadingConfig] = useState<boolean>(
+    !ENV_GOOGLE_CLIENT_ID,
+  );
 
   const [phase, setPhase] = useState<ModalPhase>("setup");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -153,13 +184,25 @@ function GooglePhotosPickerModalInner({
   const [pickerId, setPickerId] = useState<string | null>(null);
   const [checkingSelection, setCheckingSelection] = useState(false);
   const [pickerPopupBlocked, setPickerPopupBlocked] = useState(false);
+  const [needsReconnect, setNeedsReconnect] = useState(false);
+  const [spentSessionError, setSpentSessionError] = useState(false);
+  const [hasAccessToken, setHasAccessToken] = useState(false);
+  const [importProgress, setImportProgress] = useState<{
+    phase: "downloading" | "ingesting";
+    current: number;
+    total: number;
+  } | null>(null);
 
   const accessTokenRef = useRef<string | null>(null);
   const pollIntervalRef = useRef<number | null>(null);
+  const pollStartedAtRef = useRef<number>(0);
+  const popupRef = useRef<Window | null>(null);
+  const popupClosedNotifiedRef = useRef(false);
+  const importAbortRef = useRef<AbortController | null>(null);
   const isMountedRef = useRef(true);
   const isImportingRef = useRef(false);
 
-  const activeClientId = (ENV_GOOGLE_CLIENT_ID || storedClientId).trim();
+  const activeClientId = clientId.trim();
 
   const stopPolling = useCallback(() => {
     if (pollIntervalRef.current !== null) {
@@ -168,10 +211,43 @@ function GooglePhotosPickerModalInner({
     }
   }, []);
 
-  // Preload Google Identity Services as soon as the modal opens so clicking
-  // "Choose Google account" opens the popup synchronously in the user gesture.
+  const cancelAllAndClose = useCallback(() => {
+    stopPolling();
+    importAbortRef.current?.abort();
+    importAbortRef.current = null;
+    isImportingRef.current = false;
+    onClose();
+  }, [onClose, stopPolling]);
+
+  // Preload Google Identity Services and resolve server GOOGLE_CLIENT_ID when
+  // the modal opens so "Choose Google account" triggers synchronously on click.
   useEffect(() => {
     isMountedRef.current = true;
+    const configAbort = new AbortController();
+
+    fetch("/api/google-photos/session", {
+      method: "GET",
+      cache: "no-store",
+      signal: configAbort.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          configured?: boolean;
+          clientId?: string | null;
+        };
+        if (!isMountedRef.current || configAbort.signal.aborted) return;
+        setClientId((data.clientId ?? ENV_GOOGLE_CLIENT_ID).trim());
+      })
+      .catch(() => {
+        // Keep initial ENV_GOOGLE_CLIENT_ID fallback if config fetch fails/aborts.
+      })
+      .finally(() => {
+        if (isMountedRef.current && !configAbort.signal.aborted) {
+          setLoadingConfig(false);
+        }
+      });
+
     void loadGoogleIdentityScript().catch((err) => {
       if (!isMountedRef.current) return;
       setErrorMessage(
@@ -182,33 +258,21 @@ function GooglePhotosPickerModalInner({
     });
     return () => {
       isMountedRef.current = false;
+      configAbort.abort();
       stopPolling();
+      importAbortRef.current?.abort();
     };
   }, [stopPolling]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && phase !== "importing") {
-        stopPolling();
-        onClose();
+      if (event.key === "Escape") {
+        cancelAllAndClose();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, phase, stopPolling]);
-
-  const handleClientIdChange = (value: string) => {
-    setStoredClientId(value);
-    setErrorMessage(null);
-    if (typeof window !== "undefined") {
-      const trimmed = value.trim();
-      if (trimmed) {
-        window.localStorage.setItem(CLIENT_ID_STORAGE_KEY, trimmed);
-      } else {
-        window.localStorage.removeItem(CLIENT_ID_STORAGE_KEY);
-      }
-    }
-  };
+  }, [cancelAllAndClose]);
 
   const runImport = useCallback(
     async (sessionPickerId: string, token: string) => {
@@ -216,47 +280,193 @@ function GooglePhotosPickerModalInner({
       isImportingRef.current = true;
       stopPolling();
 
+      importAbortRef.current?.abort();
+      const abortController = new AbortController();
+      importAbortRef.current = abortController;
+
+      let stalled = false;
+      let watchdogTimer: number | null = null;
+      const clearWatchdog = () => {
+        if (watchdogTimer !== null) {
+          window.clearTimeout(watchdogTimer);
+          watchdogTimer = null;
+        }
+      };
+      const resetWatchdog = () => {
+        clearWatchdog();
+        watchdogTimer = window.setTimeout(() => {
+          stalled = true;
+          abortController.abort();
+        }, STREAM_INACTIVITY_TIMEOUT_MS);
+      };
+
       if (!isMountedRef.current) return;
       setPhase("importing");
       setErrorMessage(null);
-      setStatusMessage(
-        "Downloading selected photos and restoring Google Photos timestamps...",
-      );
+      setSpentSessionError(false);
+      setNeedsReconnect(false);
+      setImportProgress({ phase: "downloading", current: 0, total: 0 });
+      setStatusMessage("Preparing selected photos from Google Photos...");
 
       try {
-        const res = await fetch("/api/google-photos/import", {
+        resetWatchdog();
+        const res = await fetch("/api/google-photos/import?stream=1", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            Accept: "application/x-ndjson",
             Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify({ pickerId: sessionPickerId }),
+          signal: abortController.signal,
         });
+        resetWatchdog();
 
-        const data = (await res.json()) as {
-          sessionId?: string;
-          photos?: PhotoAsset[];
-          error?: string;
-        };
+        const contentType = res.headers.get("content-type") ?? "";
 
-        if (!res.ok || !data.sessionId || !Array.isArray(data.photos)) {
-          throw new Error(
-            data.error || `Failed to import photos (HTTP ${res.status}).`,
-          );
+        if (!res.ok || contentType.includes("application/json")) {
+          const data = (await res.json()) as {
+            sessionId?: string;
+            photos?: PhotoAsset[];
+            error?: string;
+          };
+
+          if (res.status === 400) {
+            setPickerId(null);
+            setPickerUri(null);
+            setSpentSessionError(true);
+            throw new Error(
+              data.error ||
+                "No valid photos were returned from that Google Photos selection.",
+            );
+          }
+
+          if (res.status === 401 || res.status === 403 || res.status === 404) {
+            setNeedsReconnect(true);
+          }
+
+          if (!res.ok || !data.sessionId || !Array.isArray(data.photos)) {
+            throw new Error(
+              data.error || `Failed to import photos (HTTP ${res.status}).`,
+            );
+          }
+
+          if (!isMountedRef.current || abortController.signal.aborted) return;
+          onImported(data.sessionId, data.photos);
+          onClose();
+          return;
         }
 
-        if (!isMountedRef.current) return;
-        onImported(data.sessionId, data.photos);
-        onClose();
+        if (!res.body) {
+          throw new Error("Import response stream was unavailable.");
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let completed = false;
+
+        const handleStreamEvent = (event: ImportStreamEvent) => {
+          if (!isMountedRef.current || abortController.signal.aborted) return;
+
+          if (event.type === "heartbeat") {
+            return;
+          }
+
+          if (event.type === "progress") {
+            setImportProgress({
+              phase: event.phase,
+              current: event.current,
+              total: event.total,
+            });
+            if (event.phase === "downloading") {
+              setStatusMessage(
+                event.total > 0
+                  ? `Downloading ${event.current} of ${event.total} photos…`
+                  : "Downloading selected photos…",
+              );
+            } else {
+              setStatusMessage(
+                `Ingesting & deduplicating ${event.current} photos…`,
+              );
+            }
+            return;
+          }
+
+          if (event.type === "error") {
+            if (event.status === 400) {
+              setPickerId(null);
+              setPickerUri(null);
+              setSpentSessionError(true);
+            } else if (
+              event.status === 401 ||
+              event.status === 403 ||
+              event.status === 404
+            ) {
+              setNeedsReconnect(true);
+            }
+            throw new Error(event.message);
+          }
+
+          if (event.type === "complete") {
+            completed = true;
+            onImported(event.sessionId, event.photos);
+            onClose();
+          }
+        };
+
+        while (true) {
+          resetWatchdog();
+          const { done, value } = await reader.read();
+          resetWatchdog();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line) continue;
+            const parsed = JSON.parse(line) as ImportStreamEvent;
+            handleStreamEvent(parsed);
+          }
+        }
+
+        const trailing = buffer.trim();
+        if (trailing) {
+          const parsed = JSON.parse(trailing) as ImportStreamEvent;
+          handleStreamEvent(parsed);
+        }
+
+        if (!completed && isMountedRef.current && !abortController.signal.aborted) {
+          throw new Error("Google Photos import stream ended before completing.");
+        }
       } catch (err) {
+        if (stalled && isMountedRef.current) {
+          isImportingRef.current = false;
+          setImportProgress(null);
+          setPhase("picking");
+          setErrorMessage(
+            "Connection to the import stream stalled. Click Retry import to resume.",
+          );
+          return;
+        }
+        if (
+          abortController.signal.aborted ||
+          (err instanceof Error && err.name === "AbortError")
+        ) {
+          return;
+        }
         if (!isMountedRef.current) return;
         isImportingRef.current = false;
+        setImportProgress(null);
         setPhase("picking");
         setErrorMessage(
           err instanceof Error
             ? err.message
             : "Could not import photos from Google Photos.",
         );
+      } finally {
+        clearWatchdog();
       }
     },
     [onClose, onImported, stopPolling],
@@ -271,6 +481,29 @@ function GooglePhotosPickerModalInner({
       if (manualCheck) {
         setCheckingSelection(true);
         setErrorMessage(null);
+      }
+
+      if (
+        !manualCheck &&
+        pollStartedAtRef.current > 0 &&
+        Date.now() - pollStartedAtRef.current >= POLL_TIMEOUT_MS
+      ) {
+        stopPolling();
+        setPickerId(null);
+        setPickerUri(null);
+        setSpentSessionError(true);
+        setStatusMessage(null);
+        setErrorMessage(
+          "Google Photos Picker session timed out after 10 minutes. Start a fresh selection session to continue.",
+        );
+        return false;
+      }
+
+      if (!manualCheck && popupRef.current?.closed && !popupClosedNotifiedRef.current) {
+        popupClosedNotifiedRef.current = true;
+        setStatusMessage(
+          "Picker window closed — click 'I finished selecting' or reopen Picker.",
+        );
       }
 
       try {
@@ -293,6 +526,15 @@ function GooglePhotosPickerModalInner({
         };
 
         if (!res.ok) {
+          if (res.status === 401 || res.status === 403 || res.status === 404) {
+            stopPolling();
+            setNeedsReconnect(true);
+            setErrorMessage(
+              data.error ||
+                `Google Photos session expired or authorization failed (HTTP ${res.status}). Reconnect your Google account.`,
+            );
+            return false;
+          }
           throw new Error(
             data.error || `Could not check picker status (HTTP ${res.status}).`,
           );
@@ -307,7 +549,9 @@ function GooglePhotosPickerModalInner({
 
         if (manualCheck) {
           setStatusMessage(
-            "Still waiting for your selection — click Done inside the Google Photos window first.",
+            popupRef.current?.closed
+              ? "Selection is not marked done yet — reopen Picker and click Done inside Google Photos, then click 'I finished selecting'."
+              : "Still waiting for your selection — click Done inside the Google Photos window first.",
           );
         }
         return false;
@@ -327,13 +571,17 @@ function GooglePhotosPickerModalInner({
         }
       }
     },
-    [runImport],
+    [runImport, stopPolling],
   );
 
   const startPickerSession = useCallback(
     async (token: string) => {
       setPhase("creating_session");
       setErrorMessage(null);
+      setNeedsReconnect(false);
+      setSpentSessionError(false);
+      setImportProgress(null);
+      popupClosedNotifiedRef.current = false;
       setStatusMessage("Creating a Google Photos Picker session...");
 
       try {
@@ -352,6 +600,9 @@ function GooglePhotosPickerModalInner({
         };
 
         if (!res.ok || !data.id || !data.pickerUri) {
+          if (res.status === 401 || res.status === 403) {
+            setNeedsReconnect(true);
+          }
           throw new Error(
             data.error ||
               `Failed to create Google Photos Picker session (HTTP ${res.status}).`,
@@ -369,12 +620,13 @@ function GooglePhotosPickerModalInner({
           "yearzine_google_picker",
           "width=1024,height=760,noopener",
         );
+        popupRef.current = openedPopup;
         const blocked = !openedPopup || openedPopup.closed;
         setPickerPopupBlocked(blocked);
         setStatusMessage(
           blocked
-            ? "Your browser blocked the automatic Google Photos window. Click Open Google Photos Picker below to choose up to 60 photos."
-            : "Choose up to 60 photos in the Google Photos window, then click Done there.",
+            ? "Your browser blocked the automatic Google Photos window. Click Open Google Photos Picker below to choose up to 1,000 photos."
+            : "Choose up to 1,000 photos in the Google Photos window, then click Done there.",
         );
 
         if (data.mediaItemsSet) {
@@ -383,6 +635,7 @@ function GooglePhotosPickerModalInner({
         }
 
         stopPolling();
+        pollStartedAtRef.current = Date.now();
         const sessionPickerId = data.id;
         pollIntervalRef.current = window.setInterval(() => {
           void checkSessionReady(sessionPickerId, token, false);
@@ -403,7 +656,7 @@ function GooglePhotosPickerModalInner({
   const handleConnect = () => {
     if (!activeClientId) {
       setErrorMessage(
-        "Paste your Google OAuth Web Client ID before connecting.",
+        "Google Photos import requires GOOGLE_CLIENT_ID in .env on the server.",
       );
       return;
     }
@@ -429,8 +682,11 @@ function GooglePhotosPickerModalInner({
       return;
     }
 
+    stopPolling();
     setErrorMessage(null);
     setPickerPopupBlocked(false);
+    setNeedsReconnect(false);
+    setSpentSessionError(false);
     setPhase("authorizing");
     setStatusMessage(
       "Opening Google account chooser. If no popup appears, allow popups for this site and click Try opening sign-in again.",
@@ -452,6 +708,7 @@ function GooglePhotosPickerModalInner({
             return;
           }
           accessTokenRef.current = response.access_token;
+          setHasAccessToken(true);
           void startPickerSession(response.access_token);
         },
         error_callback: (err) => {
@@ -495,10 +752,12 @@ function GooglePhotosPickerModalInner({
       "yearzine_google_picker",
       "width=1024,height=760,noopener",
     );
+    popupRef.current = opened;
     if (opened && !opened.closed) {
+      popupClosedNotifiedRef.current = false;
       setPickerPopupBlocked(false);
       setStatusMessage(
-        "Choose up to 60 photos in the Google Photos window, then click Done there.",
+        "Choose up to 1,000 photos in the Google Photos window, then click Done there.",
       );
     }
   };
@@ -508,9 +767,14 @@ function GooglePhotosPickerModalInner({
     isImportingRef.current = false;
     const previousToken = accessTokenRef.current;
     accessTokenRef.current = null;
+    setHasAccessToken(false);
+    popupRef.current = null;
+    popupClosedNotifiedRef.current = false;
     setPickerId(null);
     setPickerUri(null);
     setPickerPopupBlocked(false);
+    setNeedsReconnect(false);
+    setSpentSessionError(false);
     setErrorMessage(null);
 
     if (previousToken) {
@@ -524,15 +788,37 @@ function GooglePhotosPickerModalInner({
     handleConnect();
   };
 
+  const handlePickDifferentPhotos = () => {
+    stopPolling();
+    isImportingRef.current = false;
+    setErrorMessage(null);
+    setSpentSessionError(false);
+    if (accessTokenRef.current) {
+      void startPickerSession(accessTokenRef.current);
+      return;
+    }
+    handleConnect();
+  };
+
   const handleManualCheck = () => {
     if (!pickerId || !accessTokenRef.current) return;
     void checkSessionReady(pickerId, accessTokenRef.current, true);
   };
 
-  const handleCancel = () => {
-    stopPolling();
-    onClose();
+  const handleRetryImport = () => {
+    if (!pickerId || !accessTokenRef.current) return;
+    void runImport(pickerId, accessTokenRef.current);
   };
+
+  const progressRatio =
+    importProgress && importProgress.total > 0
+      ? importProgress.phase === "ingesting"
+        ? 100
+        : Math.min(
+            96,
+            Math.round((importProgress.current / importProgress.total) * 100),
+          )
+      : null;
 
   return (
     <div
@@ -541,7 +827,7 @@ function GooglePhotosPickerModalInner({
       aria-labelledby="google-photos-modal-title"
       onClick={(event) => {
         if (event.target === event.currentTarget && phase !== "importing") {
-          handleCancel();
+          cancelAllAndClose();
         }
       }}
       style={{
@@ -558,7 +844,7 @@ function GooglePhotosPickerModalInner({
       <div
         style={{
           width: "100%",
-          maxWidth: "520px",
+          maxWidth: "540px",
           backgroundColor: "#FAF8F3",
           color: "#161513",
           border: "1px solid #D8D0C1",
@@ -598,14 +884,13 @@ function GooglePhotosPickerModalInner({
                 color: "#575248",
               }}
             >
-              Select up to 60 photos directly from your library using the
+              Select up to 1,000 photos directly from your library using the
               Google Photos Picker.
             </p>
           </div>
           <button
             type="button"
-            onClick={handleCancel}
-            disabled={phase === "importing"}
+            onClick={cancelAllAndClose}
             aria-label="Close Google Photos modal"
             className="yz-btn"
             style={{
@@ -619,82 +904,55 @@ function GooglePhotosPickerModalInner({
         </div>
 
         <div style={{ paddingTop: "18px", display: "grid", gap: "16px" }}>
-          {!ENV_GOOGLE_CLIENT_ID ? (
-            <div style={{ display: "grid", gap: "8px" }}>
-              <label
-                htmlFor="yearzine-google-client-id"
-                style={{
-                  fontSize: "13px",
-                  fontWeight: 600,
-                  color: "#161513",
-                }}
-              >
-                Google OAuth Web Client ID
-              </label>
-              <input
-                id="yearzine-google-client-id"
-                type="text"
-                value={storedClientId}
-                onChange={(event) => handleClientIdChange(event.target.value)}
-                disabled={phase !== "setup"}
-                placeholder="1234567890-abcdef.apps.googleusercontent.com"
-                className="font-mono"
-                style={{
-                  width: "100%",
-                  padding: "10px 12px",
-                  fontSize: "13px",
-                  color: "#161513",
-                  backgroundColor: "#FFFFFF",
-                  border: "1px solid #D8D0C1",
-                  outline: "none",
-                }}
-              />
+          {loadingConfig && !activeClientId ? (
+            <div
+              style={{
+                padding: "12px",
+                backgroundColor: "#F6F3EC",
+                border: "1px solid #D8D0C1",
+                fontSize: "13px",
+                color: "#575248",
+              }}
+            >
+              Checking server Google Photos configuration...
+            </div>
+          ) : !activeClientId ? (
+            <div
+              style={{
+                padding: "12px",
+                backgroundColor: "#F6F3EC",
+                border: "1px solid #D8D0C1",
+                fontSize: "13px",
+                lineHeight: 1.5,
+                color: "#575248",
+              }}
+            >
+              Google Photos import requires{" "}
+              <span className="font-mono" style={{ color: "#161513" }}>
+                GOOGLE_CLIENT_ID
+              </span>{" "}
+              in{" "}
+              <span className="font-mono" style={{ color: "#161513" }}>
+                .env
+              </span>{" "}
+              on the server.
+            </div>
+          ) : (
+            phase === "setup" && (
               <div
                 style={{
-                  padding: "10px 12px",
+                  padding: "12px",
                   backgroundColor: "#F6F3EC",
                   border: "1px solid #D8D0C1",
-                  fontSize: "12px",
+                  fontSize: "13px",
                   lineHeight: 1.5,
                   color: "#575248",
                 }}
               >
-                <div>
-                  1. Authorized JavaScript origin:{" "}
-                  <span className="font-mono" style={{ color: "#161513" }}>
-                    http://localhost:3000
-                  </span>
-                </div>
-                <div>
-                  2. Enable the Google Photos Picker API in Google Cloud Console.
-                </div>
-                <div>
-                  3. If the Google Cloud OAuth app is in Testing mode, add that
-                  email under OAuth consent screen → Test users.
-                </div>
+                Choose a Google account to approve read-only selection for this
+                issue.
               </div>
-            </div>
-          ) : (
-            <div
-              style={{
-                padding: "10px 12px",
-                backgroundColor: "#F6F3EC",
-                border: "1px solid #D8D0C1",
-                fontSize: "12px",
-                lineHeight: 1.5,
-                color: "#575248",
-                display: "grid",
-                gap: "4px",
-              }}
-            >
-              <div style={{ fontSize: "13px", color: "#161513" }}>
-                Google OAuth Client ID is configured via environment settings.
-              </div>
-              <div>
-                If the Google Cloud OAuth app is in Testing mode, add that
-                email under OAuth consent screen → Test users.
-              </div>
-            </div>
+            )
           )}
 
           {statusMessage && (
@@ -709,6 +967,26 @@ function GooglePhotosPickerModalInner({
               }}
             >
               <div>{statusMessage}</div>
+              {phase === "importing" && progressRatio !== null && (
+                <div
+                  style={{
+                    marginTop: "10px",
+                    height: "6px",
+                    width: "100%",
+                    backgroundColor: "#D8D0C1",
+                    overflow: "hidden",
+                  }}
+                >
+                  <div
+                    style={{
+                      height: "100%",
+                      width: `${progressRatio}%`,
+                      backgroundColor: "#161513",
+                      transition: "width 140ms ease",
+                    }}
+                  />
+                </div>
+              )}
               {phase === "picking" && pickerUri && (
                 <div
                   style={{
@@ -749,9 +1027,61 @@ function GooglePhotosPickerModalInner({
                 fontSize: "13px",
                 lineHeight: 1.45,
                 color: "#8E1F15",
+                display: "grid",
+                gap: "10px",
               }}
             >
-              {errorMessage}
+              <div>{errorMessage}</div>
+              {(needsReconnect ||
+                spentSessionError ||
+                (phase === "picking" && Boolean(pickerId) && hasAccessToken)) && (
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                  {needsReconnect && (
+                    <button
+                      type="button"
+                      onClick={handleSwitchAccount}
+                      className="yz-btn yz-btn-primary"
+                      style={{ fontSize: "12px" }}
+                    >
+                      Reconnect Google account
+                    </button>
+                  )}
+                  {!needsReconnect &&
+                    !spentSessionError &&
+                    phase === "picking" &&
+                    pickerId &&
+                    hasAccessToken && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleRetryImport}
+                          className="yz-btn yz-btn-primary"
+                          style={{ fontSize: "12px" }}
+                        >
+                          Retry import
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handlePickDifferentPhotos}
+                          className="yz-btn"
+                          style={{ fontSize: "12px" }}
+                        >
+                          Pick different photos
+                        </button>
+                      </>
+                    )}
+                  {spentSessionError && (
+                    <button
+                      type="button"
+                      onClick={handlePickDifferentPhotos}
+                      className="yz-btn yz-btn-primary"
+                      style={{ fontSize: "12px" }}
+                    >
+                      Pick different photos
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -769,15 +1099,14 @@ function GooglePhotosPickerModalInner({
         >
           <button
             type="button"
-            onClick={handleCancel}
-            disabled={phase === "importing"}
+            onClick={cancelAllAndClose}
             className="yz-btn"
             style={{ fontSize: "13px" }}
           >
             Cancel
           </button>
 
-          {phase === "picking" ? (
+          {phase === "picking" && pickerId ? (
             <>
               <button
                 type="button"
@@ -798,12 +1127,23 @@ function GooglePhotosPickerModalInner({
                 {checkingSelection ? "Checking selection..." : "I finished selecting"}
               </button>
             </>
+          ) : phase === "picking" && spentSessionError ? (
+            <button
+              type="button"
+              onClick={handlePickDifferentPhotos}
+              className="yz-btn yz-btn-primary"
+              style={{ fontSize: "13px" }}
+            >
+              Pick different photos
+            </button>
           ) : (
             <button
               type="button"
               onClick={handleConnect}
               disabled={
-                phase === "creating_session" || phase === "importing"
+                !activeClientId ||
+                phase === "creating_session" ||
+                phase === "importing"
               }
               className="yz-btn yz-btn-primary"
               style={{ fontSize: "13px" }}

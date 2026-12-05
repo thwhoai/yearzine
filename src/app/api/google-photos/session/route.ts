@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { getGoogleClientId } from "@/lib/env";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -27,6 +29,14 @@ async function readUpstreamError(res: Response): Promise<string> {
   }
 }
 
+export function GET() {
+  const clientId = getGoogleClientId().trim();
+  return NextResponse.json({
+    configured: Boolean(clientId),
+    clientId: clientId || null,
+  });
+}
+
 export async function POST(request: NextRequest) {
   const token = extractBearerToken(request);
   if (!token) {
@@ -43,7 +53,11 @@ export async function POST(request: NextRequest) {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({}),
+      body: JSON.stringify({
+        pickingConfig: {
+          maxItemCount: "1000",
+        },
+      }),
       cache: "no-store",
     });
 

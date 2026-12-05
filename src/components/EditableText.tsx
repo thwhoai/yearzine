@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useEffect, useRef } from "react";
 
 interface EditableTextProps {
   value: string;
@@ -10,6 +10,7 @@ interface EditableTextProps {
   style?: React.CSSProperties;
   as?: "span" | "p" | "h1" | "h2" | "div";
   title?: string;
+  placeholder?: string;
 }
 
 export function EditableText({
@@ -20,9 +21,16 @@ export function EditableText({
   style,
   as = "span",
   title,
+  placeholder,
 }: EditableTextProps) {
   const ref = useRef<HTMLElement | null>(null);
   const Tag = as as React.ElementType;
+
+  useEffect(() => {
+    if (ref.current && document.activeElement !== ref.current) {
+      ref.current.textContent = value;
+    }
+  }, [value]);
 
   const handleBlur = () => {
     if (!editable || !onCommit || !ref.current) return;
@@ -44,6 +52,8 @@ export function EditableText({
     }
   };
 
+  const isEmpty = !value.trim();
+
   return (
     <Tag
       ref={ref}
@@ -52,7 +62,8 @@ export function EditableText({
       onBlur={handleBlur}
       onKeyDown={editable ? handleKeyDown : undefined}
       title={editable ? title ?? "Click to edit" : undefined}
-      className={`yz-editable ${className}`}
+      data-placeholder={editable ? placeholder : undefined}
+      className={`yz-editable ${isEmpty ? "yz-editable-empty" : ""} ${className}`.trim()}
       style={style}
     >
       {value}

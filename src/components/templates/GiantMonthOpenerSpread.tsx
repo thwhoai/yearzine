@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { EditableText } from "@/components/EditableText";
 import type { PhotoAsset } from "@/lib/schema";
 import {
@@ -46,6 +46,8 @@ export function GiantMonthOpenerSpread({
   editable = false,
   onUpdateSpread,
 }: SpreadTemplateProps) {
+  const [brokenIds, setBrokenIds] = useState<Record<string, boolean>>({});
+
   const startPage = spread.pageNumberStart ?? 3;
   const openerWord = (spread.chapterLabel || spread.headline || "August").trim();
   const displayWord = openerWord.toUpperCase();
@@ -56,8 +58,8 @@ export function GiantMonthOpenerSpread({
     .map((id) => photosById[id])
     .filter((p): p is PhotoAsset => Boolean(p));
 
-  const leftFrames = frames.slice(0, 2);
-  const rightFrames = frames.slice(2, 4);
+  const leftFrames = frames.length === 2 ? [frames[0]] : frames.slice(0, 2);
+  const rightFrames = frames.length === 2 ? [frames[1]] : frames.slice(2, 4);
 
   const uniqueCities = Array.from(
     new Set(
@@ -75,10 +77,11 @@ export function GiantMonthOpenerSpread({
     ? stripTrailingDate(spread.headline, spread.dateRangeLabel)
     : `${openerWord} chapter`;
 
-  const openerNote =
-    spread.note ||
-    spread.subheadline ||
-    "High-summer frames sequenced across coastal light and evening tables.";
+  const noteValue = (spread.note ?? "").trim();
+
+  const markBroken = (id: string) => {
+    setBrokenIds((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
+  };
 
   return (
     <>
@@ -152,31 +155,56 @@ export function GiantMonthOpenerSpread({
         >
           {leftFrames.map((photo, idx) => {
             const tag = `(${String(idx + 1).padStart(2, "0")})`;
+            const cleanedAlt = cleanCaptionText(spread.captions[photo.id], photo);
             return (
               <div
                 key={photo.id}
                 style={{
                   position: "relative",
                   border: "4px solid #faf8f3",
-                  background: "#faf8f3",
+                  background: "#eae4d7",
                   overflow: "hidden",
-                  aspectRatio: idx === 0 ? "4 / 3" : "5 / 4",
-                  transform: idx === 1 ? "translateY(12px)" : undefined,
+                  aspectRatio:
+                    leftFrames.length === 1
+                      ? "16 / 10"
+                      : idx === 0
+                        ? "4 / 3"
+                        : "5 / 4",
+                  transform:
+                    leftFrames.length > 1 && idx === 1
+                      ? "translateY(12px)"
+                      : undefined,
                 }}
               >
-                <img
-                  src={photo.url}
-                  alt={
-                    cleanCaptionText(spread.captions[photo.id], photo) ||
-                    `Plate ${String(idx + 1).padStart(2, "0")}`
-                  }
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                    objectFit: "cover",
-                    display: "block",
-                  }}
-                />
+                {!brokenIds[photo.id] ? (
+                  <img
+                    src={photo.url}
+                    alt={cleanedAlt || photo.locationLabel || tag}
+                    data-iphone={photo.isIphone ? "true" : "false"}
+                    onError={() => markBroken(photo.id)}
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "cover",
+                      display: "block",
+                    }}
+                  />
+                ) : (
+                  <div
+                    className="font-mono"
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      color: "#575248",
+                      fontSize: "12px",
+                    }}
+                  >
+                    Plate unavailable
+                  </div>
+                )}
                 <span
                   className="font-mono"
                   style={{
@@ -211,20 +239,25 @@ export function GiantMonthOpenerSpread({
             minWidth: 0,
           }}
         >
-          <EditableText
-            as="p"
-            value={openerNote}
-            editable={editable}
-            onCommit={(next) => onUpdateSpread?.(spread.id, { note: next })}
-            style={{
-              margin: 0,
-              fontSize: "13px",
-              fontWeight: 500,
-              lineHeight: 1.4,
-              maxWidth: "340px",
-              color: "var(--ch-ink, #141413)",
-            }}
-          />
+          {noteValue || editable ? (
+            <EditableText
+              as="p"
+              value={noteValue}
+              editable={editable}
+              placeholder="Add chapter note…"
+              onCommit={(next) => onUpdateSpread?.(spread.id, { note: next })}
+              style={{
+                margin: 0,
+                fontSize: "13px",
+                fontWeight: 500,
+                lineHeight: 1.4,
+                maxWidth: "340px",
+                color: "var(--ch-ink, #141413)",
+              }}
+            />
+          ) : (
+            <span />
+          )}
           <span
             className="font-mono"
             style={{
@@ -311,34 +344,60 @@ export function GiantMonthOpenerSpread({
           }}
         >
           {rightFrames.map((photo, idx) => {
-            const globalIdx = idx + 2;
+            const globalIdx = leftFrames.length + idx;
             const tag = `(${String(globalIdx + 1).padStart(2, "0")})`;
+            const cleanedAlt = cleanCaptionText(spread.captions[photo.id], photo);
             return (
               <div
                 key={photo.id}
                 style={{
                   position: "relative",
                   border: "4px solid #faf8f3",
-                  background: "#faf8f3",
+                  background: "#eae4d7",
                   overflow: "hidden",
-                  aspectRatio: idx === 0 ? "4 / 3" : "16 / 11",
+                  aspectRatio:
+                    rightFrames.length === 1
+                      ? "16 / 10"
+                      : idx === 0
+                        ? "4 / 3"
+                        : "16 / 11",
                   transform:
-                    idx === 0 ? "translateY(-10px)" : "translateY(8px)",
+                    rightFrames.length > 1
+                      ? idx === 0
+                        ? "translateY(-10px)"
+                        : "translateY(8px)"
+                      : undefined,
                 }}
               >
-                <img
-                  src={photo.url}
-                  alt={
-                    cleanCaptionText(spread.captions[photo.id], photo) ||
-                    `Plate ${String(globalIdx + 1).padStart(2, "0")}`
-                  }
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                    objectFit: "cover",
-                    display: "block",
-                  }}
-                />
+                {!brokenIds[photo.id] ? (
+                  <img
+                    src={photo.url}
+                    alt={cleanedAlt || photo.locationLabel || tag}
+                    data-iphone={photo.isIphone ? "true" : "false"}
+                    onError={() => markBroken(photo.id)}
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "cover",
+                      display: "block",
+                    }}
+                  />
+                ) : (
+                  <div
+                    className="font-mono"
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      color: "#575248",
+                      fontSize: "12px",
+                    }}
+                  >
+                    Plate unavailable
+                  </div>
+                )}
                 <span
                   className="font-mono"
                   style={{
@@ -399,11 +458,15 @@ export function GiantMonthOpenerSpread({
             {frames.map((photo, idx) => {
               const num = String(idx + 1).padStart(2, "0");
               const tag = `(${num})`;
-              const metaStamp = [photo.dateStamp, photo.locationLabel]
-                .filter(Boolean)
-                .join(" · ");
               const cleaned = cleanCaptionText(spread.captions[photo.id], photo);
-              const captionText = cleaned || `Plate ${num}`;
+              const metaStamp = cleaned
+                ? [photo.dateStamp, photo.locationLabel]
+                    .filter(Boolean)
+                    .join(" · ")
+                : [photo.dateStamp, photo.timeStamp, photo.locationLabel]
+                    .filter(Boolean)
+                    .join(" · ");
+
               return (
                 <li
                   key={photo.id}
@@ -427,17 +490,26 @@ export function GiantMonthOpenerSpread({
                       whiteSpace: "normal",
                     }}
                   >
-                    {metaStamp ? `${metaStamp} — ` : ""}
-                    <EditableText
-                      as="span"
-                      value={captionText}
-                      editable={editable}
-                      onCommit={(next) =>
-                        onUpdateSpread?.(spread.id, {
-                          captionUpdate: { photoId: photo.id, caption: next },
-                        })
-                      }
-                    />
+                    {metaStamp}
+                    {cleaned || editable ? (
+                      <>
+                        {metaStamp ? " — " : ""}
+                        <EditableText
+                          as="span"
+                          value={cleaned}
+                          editable={editable}
+                          placeholder="Add caption…"
+                          onCommit={(next) =>
+                            onUpdateSpread?.(spread.id, {
+                              captionUpdate: {
+                                photoId: photo.id,
+                                caption: next,
+                              },
+                            })
+                          }
+                        />
+                      </>
+                    ) : null}
                   </span>
                 </li>
               );

@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { DuotoneDefs } from "@/components/DuotoneDefs";
 import { SpreadRenderer } from "@/components/templates/SpreadRenderer";
 import { PRINT_TRIM_DIMENSIONS } from "@/lib/pdf";
@@ -49,14 +51,35 @@ export default async function PrintSessionPage({
           color: "#161513",
           padding: "48px 32px",
           fontFamily: "var(--font-sans), system-ui, sans-serif",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "flex-start",
+          gap: "12px",
         }}
       >
         <h1 style={{ margin: 0, fontSize: "20px", fontWeight: 600 }}>
           Print bundle not ready
         </h1>
-        <p style={{ margin: "8px 0 0", fontSize: "14px", color: "#575248" }}>
+        <p style={{ margin: 0, fontSize: "14px", color: "#575248" }}>
           No generated magazine issue was found for session {sessionId}.
         </p>
+        <Link
+          href="/"
+          style={{
+            marginTop: "6px",
+            display: "inline-flex",
+            alignItems: "center",
+            padding: "8px 14px",
+            border: "1px solid #161513",
+            background: "#161513",
+            color: "#FAF8F3",
+            fontSize: "13px",
+            fontWeight: 500,
+            textDecoration: "none",
+          }}
+        >
+          Return to Yearzine Studio
+        </Link>
       </main>
     );
   }
@@ -120,7 +143,7 @@ export default async function PrintSessionPage({
       <style>{`@page { size: ${pageDims.width} ${pageDims.height}; margin: 0; }`}</style>
       <DuotoneDefs />
       {effectiveIssue.spreads.map((spread) => (
-        <section key={spread.id} style={{ breakInside: "avoid" }}>
+        <div key={spread.id} className="yz-print-spread">
           <SpreadRenderer
             issue={effectiveIssue}
             spread={spread}
@@ -128,7 +151,7 @@ export default async function PrintSessionPage({
             editable={false}
             includeDuotoneDefs={false}
           />
-        </section>
+        </div>
       ))}
     </main>
   );

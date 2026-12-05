@@ -3,6 +3,7 @@ import { runDesignCritic } from "@/lib/pipeline/design-critic";
 import { runPhotoEditor } from "@/lib/pipeline/photo-editor";
 import { runStoryEditor } from "@/lib/pipeline/story-editor";
 import {
+  formatPrintTrim,
   issueBundleSchema,
   type DensityPreset,
   type EditorialDecisions,
@@ -22,17 +23,17 @@ export interface EditorialPipelineOptions {
 
 /**
  * Coordinates the 4-stage Yearzine editorial pipeline:
- * 1. Photo Editor (curation pre-pass + Gemini Flash triage)
+ * 1. Photo Editor (curation pre-pass + parallel Gemini Flash triage)
  * 2. Story Editor (chronological chapters + non-repeating spread sequencing)
  * 3. Art Director (hidden seed rhythm + stocks/duotones + DirectionContract)
- * 4. Design Critic (fresh-context Playwright PNG capture + visual fix loop)
+ * 4. Design Critic (fresh-context Playwright PNG capture + honest visual audit)
  */
 export async function runEditorialPipeline(
   session: SessionRecord,
   options: EditorialPipelineOptions = {},
 ): Promise<IssueBundle> {
   const density: DensityPreset = options.density ?? "editorial";
-  const trim: PrintTrim = options.trim ?? "a4";
+  const trim: PrintTrim = options.trim ?? "a5";
   const emit = options.onEvent;
 
   if (session.photos.length === 0) {
@@ -90,13 +91,19 @@ export async function runEditorialPipeline(
       deterministicOnly: options.deterministicOnly,
     },
   );
-  const trimLabel = trim === "us_magazine" ? "US Mag" : "A4";
+  const trimLabel = formatPrintTrim(trim);
   emit?.({
     type: "stage",
     stage: "art_direction",
     status: "done",
     summary: `Styled ${density} pacing on ${trimLabel} trim`,
   });
+
+  const priorWarning =
+    editorOutput.geminiWarning ??
+    storyDraft.geminiWarning ??
+    artOutput.geminiWarning ??
+    null;
 
   const anyGemini =
     editorOutput.usedGemini || storyDraft.usedGemini || artOutput.usedGemini;
@@ -108,6 +115,7 @@ export async function runEditorialPipeline(
     triageItems: editorOutput.triageItems,
     heroSelections: storyDraft.heroSelections,
     pipelineMode: anyGemini ? "gemini" : "deterministic_fallback",
+    geminiWarning: priorWarning,
   };
 
   emit?.({
@@ -124,6 +132,7 @@ export async function runEditorialPipeline(
       apiKeyOverride: options.deterministicOnly
         ? undefined
         : options.apiKeyOverride,
+      skipIfWarning: Boolean(priorWarning),
     },
   );
   emit?.({
@@ -133,6 +142,7 @@ export async function runEditorialPipeline(
     summary: `Critic audit ${criticOutput.critic.scoreBefore.toFixed(1)} → ${criticOutput.critic.scoreAfter.toFixed(1)}`,
   });
 
+  const finalWarning = priorWarning ?? criticOutput.geminiWarning ?? null;
   const finalPipelineMode =
     anyGemini || criticOutput.usedGemini ? "gemini" : "deterministic_fallback";
 
@@ -144,6 +154,7 @@ export async function runEditorialPipeline(
       ...decisionsBase,
       critic: criticOutput.critic,
       pipelineMode: finalPipelineMode,
+      geminiWarning: finalWarning,
     },
   });
 
