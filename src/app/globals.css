@@ -1,0 +1,68 @@
+:root {
+  --ink: #111111;
+  --paper: #ffffff;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.5;
+}
+
+.shell {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 4rem 1.5rem;
+}
+
+/*
+ * Print foundation for 300-DPI full-bleed spreads.
+ *
+ * Default trim is A4; the PDF renderer (src/lib/pdf.ts) passes the
+ * configured trim size to Chromium and `preferCSSPageSize` lets this
+ * @page rule win. Margins stay at zero: spreads bleed to the trim edge.
+ */
+@page {
+  size: 210mm 297mm;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    width: 210mm;
+    background: #ffffff;
+  }
+
+  .shell {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* Each spread is exactly one page. */
+  .spread {
+    width: 100%;
+    height: 100%;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .spread:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}
