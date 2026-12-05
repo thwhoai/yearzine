@@ -1,0 +1,42 @@
+# Secrets & local agent credentials (NEVER commit)
+.env
+.env.*
+!.env.example
+.env.agents
+*.pem
+*.key
+client_secret*.json
+credentials.json
+token.json
+service-account*.json
+
+# Private photos & local reference scans
+private-photos/
+local-photos/
+refs/
+*.heic
+*.HEIC
+
+# Dependencies & build output
+node_modules/
+.next/
+out/
+dist/
+build/
+.turbo/
+.vercel/
+.cache/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+*.log
