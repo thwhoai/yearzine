@@ -65,22 +65,9 @@ export async function extractPhotoMetadata(
 ): Promise<ExtractedPhotoMetadata> {
   try {
     const data = await exifr.parse(buffer, {
-      // Compute signed latitude/longitude from GPS tags and pick only what we use.
+      // Compute signed latitude/longitude from GPS tags; keep raw integer Orientation (1-8).
       gps: true,
-      pick: [
-        "DateTimeOriginal",
-        "CreateDate",
-        "ModifyDate",
-        "latitude",
-        "longitude",
-        "ExifImageWidth",
-        "ExifImageHeight",
-        "PixelXDimension",
-        "PixelYDimension",
-        "ImageWidth",
-        "ImageHeight",
-        "Orientation",
-      ],
+      translateValues: false,
     });
     if (!data) {
       return { ...EMPTY_METADATA };

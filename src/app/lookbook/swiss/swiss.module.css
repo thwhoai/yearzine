@@ -1,0 +1,866 @@
+.shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: #f6f3ec;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+  color: #161513;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: 44px;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: #efeae0;
+  border-bottom: 1px solid #d8d0c1;
+}
+
+.topbarLeft {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: #161513;
+  text-decoration: none;
+  padding: 4px 8px;
+  border: 1px solid #d8d0c1;
+  background: #faf8f3;
+  white-space: nowrap;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.backLink:hover {
+  border-color: #161513;
+  background: #ffffff;
+}
+
+.topbarRule {
+  width: 1px;
+  height: 18px;
+  background: #d8d0c1;
+}
+
+.directionLabel {
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #4a453c;
+  white-space: nowrap;
+}
+
+.tabs {
+  display: inline-flex;
+  border: 1px solid #c9bfae;
+  background: #f6f3ec;
+}
+
+.tabLink {
+  font-family: var(--font-sans), sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 8px 12px;
+  color: #3a362f;
+  text-decoration: none;
+  border-right: 1px solid #c9bfae;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.tabLink:last-child {
+  border-right: none;
+}
+
+.tabLink:hover {
+  background: #faf8f3;
+  color: #161513;
+}
+
+.tabLinkActive {
+  background: #161513;
+  color: #f6f3ec;
+}
+
+.tabLinkActive:hover {
+  background: #161513;
+  color: #f6f3ec;
+}
+
+/* Spread desk stage */
+.stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 28px;
+}
+
+.bookFrame {
+  width: min(1160px, calc(100vw - 56px), calc((100vh - 94px) * 1.414));
+  box-shadow:
+    0 1px 0 #e6dfd0,
+    0 2px 0 #cbc2b0,
+    0 4px 0 #e6dfd0,
+    0 5px 0 #c2b8a3,
+    0 18px 40px rgba(22, 21, 19, 0.12),
+    0 0 0 1px rgba(22, 21, 19, 0.14);
+}
+
+.spreadPaper {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  aspect-ratio: 1.414 / 1;
+  background: #faf8f3;
+  overflow: hidden;
+}
+
+.spreadSky {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  aspect-ratio: 1.414 / 1;
+  background: #b8d8eb;
+  overflow: hidden;
+}
+
+.spineGutter {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 28px;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(22, 21, 19, 0.06) 44%,
+    rgba(22, 21, 19, 0.16) 50%,
+    rgba(22, 21, 19, 0.05) 56%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  z-index: 20;
+}
+
+/* =========================================================
+   SLIDE 1: PRUSSIAN COBALT DUOTONE MONOGRAPH
+   ========================================================= */
+.cobaltLeft {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 24px 30px 20px 34px;
+  background: #faf8f3;
+  color: #0e2248;
+  overflow: hidden;
+}
+
+.cobaltRight {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 24px 34px 20px 30px;
+  background: #faf8f3;
+  color: #0e2248;
+  overflow: hidden;
+}
+
+.swissHeaderBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+  border-top: 1px solid #0e2248;
+  border-bottom: 1px solid #0e2248;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #0e2248;
+}
+
+.swissSubtle {
+  color: #2c436b;
+}
+
+.cobaltTitleRow {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 12px 0 10px;
+  border-bottom: 1px solid #0e2248;
+}
+
+.cobaltDisplay {
+  margin: 0;
+  font-family: var(--font-display), sans-serif;
+  font-size: 54px;
+  font-weight: 800;
+  font-style: normal;
+  line-height: 0.88;
+  letter-spacing: -0.015em;
+  color: #0e2248;
+  text-transform: uppercase;
+}
+
+.cobaltCoordStack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  line-height: 1.25;
+  color: #0e2248;
+}
+
+.cobaltHeroWrap {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cobaltHeroImgBox {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+  border: 1px solid rgba(14, 34, 72, 0.28);
+  background: #e9e4d8;
+}
+
+.coverImg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.plateCaptionRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  line-height: 1.3;
+  color: #0e2248;
+}
+
+.exifTableWrap {
+  margin-top: auto;
+  padding-top: 14px;
+}
+
+.exifTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  line-height: 1.25;
+  color: #0e2248;
+}
+
+.exifTable thead th {
+  text-align: left;
+  font-weight: 500;
+  padding: 5px 6px 5px 0;
+  border-top: 1px solid #0e2248;
+  border-bottom: 1px solid #0e2248;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #0e2248;
+}
+
+.exifTable tbody td {
+  padding: 5px 6px 5px 0;
+  border-bottom: 1px solid rgba(14, 34, 72, 0.24);
+  color: #162b52;
+}
+
+.exifTable tbody tr:last-child td {
+  border-bottom: 1px solid #0e2248;
+}
+
+.exifAlignRight {
+  text-align: right !important;
+  padding-right: 0 !important;
+}
+
+.pageFolioRow {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  color: #2c436b;
+}
+
+/* Right Page Asymmetric 4-Photo Plate Grid */
+.plateGrid {
+  margin-top: 16px;
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  grid-template-rows: 1fr auto;
+  gap: 16px 14px;
+  align-content: space-between;
+}
+
+.plateCellBamboo {
+  grid-column: 1 / 8;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.plateImgBamboo {
+  flex: 1;
+  min-height: 220px;
+  overflow: hidden;
+  border: 1px solid rgba(14, 34, 72, 0.28);
+}
+
+.plateColTopRight {
+  grid-column: 8 / 13;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.plateColophonNote {
+  border-top: 1px solid #0e2248;
+  border-bottom: 1px solid rgba(14, 34, 72, 0.28);
+  padding: 8px 0;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #0e2248;
+}
+
+.plateCellMatcha {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plateImgMatcha {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+  border: 1px solid rgba(14, 34, 72, 0.28);
+}
+
+.plateCellTorii {
+  grid-column: 1 / 6;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.plateImgTorii {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: 1px solid rgba(14, 34, 72, 0.28);
+}
+
+.plateCellRidge {
+  grid-column: 6 / 13;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.plateImgRidge {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: 1px solid rgba(14, 34, 72, 0.28);
+}
+
+/* =========================================================
+   SLIDE 2: DAY-CLOCK TRANSIT TIMELINE SPREAD
+   ========================================================= */
+.skyPageLeft {
+  display: flex;
+  flex-direction: column;
+  background: #b8d8eb;
+  color: #102131;
+  overflow: hidden;
+}
+
+.skyPageRight {
+  display: flex;
+  flex-direction: column;
+  background: #b8d8eb;
+  color: #102131;
+  overflow: hidden;
+}
+
+.navyHeaderLeft {
+  background: #132238;
+  color: #f5f2ea;
+  padding: 16px 26px 14px 32px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  border-bottom: 1px solid #132238;
+  min-height: 82px;
+}
+
+.navyHeaderRight {
+  background: #132238;
+  color: #f5f2ea;
+  padding: 16px 32px 14px 26px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  border-bottom: 1px solid #132238;
+  min-height: 82px;
+}
+
+.navyOverline {
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #b5c4d8;
+}
+
+.navyDisplay {
+  margin: 2px 0 0;
+  font-family: var(--font-display), sans-serif;
+  font-size: 38px;
+  font-weight: 800;
+  font-style: normal;
+  line-height: 0.9;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: #f5f2ea;
+}
+
+.navyRightMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.navyRightPrimary {
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  color: #f5f2ea;
+}
+
+.transitBands {
+  flex: 1;
+  display: grid;
+  grid-template-rows: repeat(3, 1fr);
+}
+
+.transitBandLeft {
+  display: grid;
+  grid-template-columns: 0.86fr 1.14fr;
+  gap: 16px;
+  padding: 14px 24px 12px 32px;
+  border-bottom: 1px solid #132238;
+  align-items: center;
+}
+
+.transitBandLeft:last-child {
+  border-bottom: none;
+}
+
+.transitBandRight {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  padding: 14px 32px 12px 24px;
+  border-bottom: 1px solid #132238;
+  align-items: center;
+}
+
+.transitBandRight:last-child {
+  border-bottom: none;
+}
+
+.bandIndexCol {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding-right: 14px;
+  border-right: 1px solid rgba(19, 34, 56, 0.28);
+}
+
+.bandWindow {
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  color: #132238;
+}
+
+.bandTitle {
+  margin: 6px 0 0;
+  font-family: var(--font-display), sans-serif;
+  font-size: 25px;
+  font-weight: 800;
+  font-style: normal;
+  line-height: 0.94;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: #102131;
+}
+
+.clockTrack {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  background: rgba(19, 34, 56, 0.2);
+  margin: 8px 0 4px;
+}
+
+.clockActiveMorning {
+  position: absolute;
+  left: 0%;
+  width: 33.3%;
+  top: 0;
+  bottom: 0;
+  background: #132238;
+}
+
+.clockActiveAfternoon {
+  position: absolute;
+  left: 33.3%;
+  width: 33.4%;
+  top: 0;
+  bottom: 0;
+  background: #132238;
+}
+
+.clockActiveNight {
+  position: absolute;
+  left: 66.7%;
+  width: 33.3%;
+  top: 0;
+  bottom: 0;
+  background: #132238;
+}
+
+.bandSubMeta {
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  color: #1b3650;
+}
+
+.transitFrame {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.transitPhotoBox {
+  width: 100%;
+  height: 158px;
+  overflow: hidden;
+  border: 1px solid rgba(19, 34, 56, 0.28);
+  background: #9ec4dc;
+}
+
+.transitMetaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  line-height: 1.25;
+  color: #102131;
+}
+
+.transitTime {
+  font-weight: 500;
+  color: #102131;
+}
+
+.transitCity {
+  color: #1b3650;
+  letter-spacing: 0.04em;
+}
+
+/* =========================================================
+   SLIDE 3: EDITORIAL STUDIO FLAT-PLAN WALL
+   ========================================================= */
+.wallStage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 32px 24px;
+}
+
+.wallContainer {
+  width: 100%;
+  max-width: 1340px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.wallHeader {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 10px 0 12px;
+  border-top: 1px solid #161513;
+  border-bottom: 1px solid #d8d0c1;
+}
+
+.wallTitleBlock {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+}
+
+.wallTitle {
+  margin: 0;
+  font-family: var(--font-display), sans-serif;
+  font-size: 32px;
+  font-weight: 800;
+  font-style: normal;
+  line-height: 0.92;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: #161513;
+}
+
+.wallSubtitle {
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #575248;
+}
+
+.stockLegend {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  color: #161513;
+}
+
+.legendSwatch {
+  width: 12px;
+  height: 12px;
+  border: 1px solid rgba(22, 21, 19, 0.35);
+}
+
+.flatGrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 22px 20px;
+}
+
+.flatCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-decoration: none;
+  color: inherit;
+}
+
+.flatCard:hover .miniSpread {
+  box-shadow:
+    0 12px 24px rgba(22, 21, 19, 0.14),
+    0 0 0 1.5px #161513;
+}
+
+.miniSpread {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  aspect-ratio: 1.414 / 1;
+  background: #faf8f3;
+  box-shadow:
+    0 6px 16px rgba(22, 21, 19, 0.08),
+    0 0 0 1px rgba(22, 21, 19, 0.18);
+  overflow: hidden;
+  transition: box-shadow 140ms ease;
+}
+
+.miniSpine {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 12px;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(22, 21, 19, 0.08) 45%,
+    rgba(22, 21, 19, 0.18) 50%,
+    rgba(22, 21, 19, 0.06) 55%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  z-index: 10;
+}
+
+.miniPage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.miniMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+  border-top: 1px solid #d8d0c1;
+}
+
+.miniMetaTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: #161513;
+}
+
+.miniMetaDesc {
+  font-family: var(--font-sans), sans-serif;
+  font-size: 12px;
+  color: #575248;
+}
+
+/* Individual miniature spread internals (all typography >= 12px) */
+.miniDisplay {
+  margin: 0;
+  font-family: var(--font-display), sans-serif;
+  font-size: 18px;
+  font-weight: 800;
+  font-style: normal;
+  line-height: 0.92;
+  text-transform: uppercase;
+}
+
+.miniDisplayDark {
+  color: #141413;
+}
+
+.miniDisplayLight {
+  color: #faf6f0;
+}
+
+.miniDisplayCobalt {
+  color: #0e2248;
+}
+
+.miniRuleLine {
+  height: 1px;
+  width: 100%;
+  background: rgba(22, 21, 19, 0.25);
+}
+
+.miniCrossBleed {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  grid-column: 1 / 3;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: #faf8f3;
+}
+
+.miniCrossPhoto {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 61%;
+  overflow: hidden;
+}
+
+.miniCrossRight {
+  grid-column: 2 / 3;
+  padding: 12px 10px 10px 33%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+@media (max-width: 1100px) {
+  .flatGrid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .topbar {
+    height: auto;
+    padding: 10px 16px;
+    flex-wrap: wrap;
+  }
+
+  .bookFrame {
+    width: 100%;
+  }
+
+  .spreadPaper,
+  .spreadSky {
+    grid-template-columns: 1fr;
+    aspect-ratio: auto;
+  }
+
+  .spineGutter {
+    display: none;
+  }
+
+  .flatGrid {
+    grid-template-columns: 1fr;
+  }
+}

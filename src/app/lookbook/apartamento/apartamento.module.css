@@ -1,0 +1,691 @@
+.shell {
+  min-height: 100vh;
+  background: #f6f3ec;
+  color: #161513;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+  font-style: normal;
+}
+
+/* Studio top navigation bar: 44px warm paper header */
+.topBar {
+  height: 44px;
+  flex-shrink: 0;
+  background: #efeae0;
+  border-bottom: 1px solid #d8d0c1;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.topLeft {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.backLink {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: #161513;
+  text-decoration: none;
+  padding: 4px 0;
+  white-space: nowrap;
+}
+
+.backLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.topDivider {
+  width: 1px;
+  height: 16px;
+  background: #cfc6b4;
+}
+
+.directionLabel {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #4a453c;
+  white-space: nowrap;
+}
+
+.tabBar {
+  display: flex;
+  align-items: stretch;
+  height: 44px;
+  gap: 24px;
+}
+
+.tabLink {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  color: #4a453c;
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  padding-top: 2px;
+  white-space: nowrap;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.tabLink:hover {
+  color: #161513;
+}
+
+.tabLinkActive {
+  color: #161513;
+  font-weight: 600;
+  border-bottom-color: #161513;
+}
+
+/* Studio desk canvas */
+.desk {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 32px 32px;
+  background: #f6f3ec;
+}
+
+/* Open 2-page monograph spread (~86% of 1440x900 viewport) */
+.bookSpread {
+  position: relative;
+  width: min(1224px, 86vw, calc((100vh - 96px) * 1.56));
+  aspect-ratio: 1.56 / 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: #faf8f3;
+  /* Tactile 3-sheet stepped paper stack rim + desk drop shadow */
+  box-shadow:
+    0 0 0 1px #cfc6b4,
+    -3px 3px 0 0 #f0eadc,
+    -3px 3px 0 1px #c7beaa,
+    3px 3px 0 0 #f0eadc,
+    3px 3px 0 1px #c7beaa,
+    0 4px 0 0 #ece5d5,
+    0 4px 0 1px #c7beaa,
+    -6px 6px 0 0 #e6dfd0,
+    -6px 6px 0 1px #bcb29e,
+    6px 6px 0 0 #e6dfd0,
+    6px 6px 0 1px #bcb29e,
+    0 8px 0 0 #e2dac8,
+    0 8px 0 1px #bcb29e,
+    -9px 9px 0 0 #ddd5c3,
+    -9px 9px 0 1px #afa48f,
+    9px 9px 0 0 #ddd5c3,
+    9px 9px 0 1px #afa48f,
+    0 12px 0 0 #dad1bd,
+    0 12px 0 1px #afa48f,
+    0 28px 60px rgba(22, 21, 19, 0.14),
+    0 8px 18px rgba(22, 21, 19, 0.08);
+  overflow: hidden;
+}
+
+.paperGrain {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.03;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+  z-index: 30;
+}
+
+.spineShadow {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 46px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 25;
+  background: linear-gradient(
+    90deg,
+    rgba(22, 21, 19, 0) 0%,
+    rgba(22, 21, 19, 0.03) 26%,
+    rgba(22, 21, 19, 0.085) 44%,
+    rgba(22, 21, 19, 0.22) 49.5%,
+    rgba(255, 252, 244, 0.14) 51.5%,
+    rgba(22, 21, 19, 0.075) 57%,
+    rgba(22, 21, 19, 0.025) 74%,
+    rgba(22, 21, 19, 0) 100%
+  );
+}
+
+.page {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #faf8f3;
+}
+
+.serif {
+  font-family: var(--font-newsreader), Georgia, serif;
+  font-style: normal;
+}
+
+.mono {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-style: normal;
+}
+
+/* =========================================================
+   SLIDE 1: Bookish Uncoated Cover + Literary Contents
+   ========================================================= */
+
+.coverPage {
+  background: #f5f0e6;
+  padding: 40px 46px 34px 52px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.coverHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.coverKicker {
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #4a453c;
+  margin: 0;
+}
+
+.coverTitle {
+  font-size: clamp(28px, 2.5vw, 36px);
+  font-weight: 400;
+  line-height: 1.08;
+  letter-spacing: -0.015em;
+  color: #161513;
+  margin: 0;
+  font-style: normal;
+}
+
+.coverPhotoWrap {
+  /* Generous uneven book margins: indented more on outer-left than inner-right */
+  margin: 18px 20px 18px 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+  justify-content: center;
+}
+
+.coverPhotoFrame {
+  width: 100%;
+  max-height: 455px;
+  aspect-ratio: 2 / 3;
+  align-self: center;
+  max-width: 304px;
+  overflow: hidden;
+  background: #e9e2d4;
+}
+
+.coverPhoto {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.coverPlateCaption {
+  width: 304px;
+  align-self: center;
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  color: #4a453c;
+  margin: 0;
+  display: flex;
+  justify-content: space-between;
+}
+
+.coverFooter {
+  border-top: 1px solid #dfd8c8;
+  padding-top: 14px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.coverCities {
+  font-size: 12px;
+  letter-spacing: 0.09em;
+  color: #2b2823;
+  margin: 0;
+}
+
+.folio {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: #4a453c;
+  white-space: nowrap;
+}
+
+/* Right Page (p. 02): Literary Contents */
+.contentsPage {
+  background: #faf8f3;
+  padding: 40px 50px 34px 48px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.contentsHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  border-bottom: 1px solid #dfd8c8;
+  padding-bottom: 12px;
+}
+
+.contentsHeading {
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #161513;
+  font-weight: 500;
+  margin: 0;
+}
+
+.contentsSubhead {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #4a453c;
+  margin: 0;
+}
+
+.contentsTable {
+  display: flex;
+  flex-direction: column;
+  margin: 10px 0 auto;
+}
+
+.contentsRow {
+  display: grid;
+  grid-template-columns: 104px 1fr 94px 36px;
+  align-items: center;
+  gap: 14px;
+  padding: 15px 0;
+  border-bottom: 1px solid #dfd8c8;
+}
+
+.contentsDate {
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  color: #4a453c;
+  line-height: 1.35;
+}
+
+.contentsTitleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.contentsTitle {
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 1.2;
+  color: #161513;
+  margin: 0;
+  font-style: normal;
+}
+
+.contentsPlace {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: #575248;
+}
+
+.contentsStripWrap {
+  width: 94px;
+  height: 28px;
+  overflow: hidden;
+  background: #eae4d6;
+}
+
+.contentsStrip {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.contentsPageNum {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: #161513;
+  text-align: right;
+}
+
+.contentsColophon {
+  padding-top: 14px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.colophonText {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #3d3932;
+  margin: 0;
+  font-style: normal;
+}
+
+/* =========================================================
+   SLIDE 2: Cross-Spine 70/30 Bleed Personal Memory Spread
+   ========================================================= */
+
+.crossSpineSpread {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  grid-column: 1 / -1;
+  background: #faf8f3;
+}
+
+/* 100% of Left Page (50% of spread) + 22% of Right Page (11% of spread) = 61% total */
+.bleedPhotoLayer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 61%;
+  height: 100%;
+  overflow: hidden;
+  z-index: 2;
+}
+
+.bleedPhoto {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 54% center;
+  display: block;
+}
+
+.bleedFolioBadge {
+  position: absolute;
+  left: 34px;
+  bottom: 26px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #faf8f3;
+  text-shadow: 0 1px 4px rgba(16, 15, 13, 0.75);
+  z-index: 5;
+}
+
+/* Remaining 78% of Right Page (from 61% to 100% of total spread = 39% width) */
+.memoryRightColumn {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 39%;
+  height: 100%;
+  background: #faf8f3;
+  padding: 40px 58px 34px 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  z-index: 3;
+}
+
+/* 90-degree rotated outer-edge mono folio */
+.outerEdgeFolio {
+  position: absolute;
+  top: 40px;
+  right: 22px;
+  writing-mode: vertical-rl;
+  font-size: 12px;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: #4a453c;
+  white-space: nowrap;
+}
+
+.memoryHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.memoryHeadline {
+  font-size: clamp(27px, 2.35vw, 34px);
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  color: #161513;
+  margin: 0;
+  font-style: normal;
+}
+
+.memoryVibeRule {
+  border-top: 1px solid #dfd8c8;
+  border-bottom: 1px solid #dfd8c8;
+  padding: 9px 0;
+  font-size: 12px;
+  letter-spacing: 0.09em;
+  color: #3d3932;
+}
+
+.memoryInsetBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 16px 0 14px;
+}
+
+.memoryInsetFrame {
+  width: 176px;
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  background: #eae4d6;
+}
+
+.memoryInsetPhoto {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.memoryInsetCaption {
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  color: #4a453c;
+  margin: 0;
+}
+
+.memoryNote {
+  font-size: 15px;
+  line-height: 1.56;
+  color: #24221e;
+  margin: 0;
+  font-style: normal;
+}
+
+.memoryFooter {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  border-top: 1px solid #dfd8c8;
+  padding-top: 12px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: #4a453c;
+}
+
+/* =========================================================
+   SLIDE 3: Quiet Pacing Spread with 70%+ Negative Space
+   ========================================================= */
+
+.quietLeftPage {
+  background: #faf8f3;
+  padding: 40px 44px 34px 52px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.quietTopStub {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 12px;
+  letter-spacing: 0.09em;
+  color: #4a453c;
+}
+
+.quietHeroCluster {
+  /* Centered with generous 70%+ warm uncoated paper negative space */
+  margin: auto;
+  width: 392px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.quietHeroFrame {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+  background: #eae4d6;
+}
+
+.quietHeroPhoto {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.quietHeroCaption {
+  border-top: 1px solid #dfd8c8;
+  padding-top: 10px;
+  font-size: 12px;
+  letter-spacing: 0.09em;
+  color: #3d3932;
+  margin: 0;
+}
+
+.quietRightPage {
+  background: #faf8f3;
+  padding: 40px 52px 34px 44px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.quietRightHeader {
+  display: flex;
+  justify-content: flex-end;
+  font-size: 12px;
+  letter-spacing: 0.09em;
+  color: #4a453c;
+}
+
+/* Vast open paper above 3 small postage-stamp supporting frames */
+.quietBottomGroup {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.stampRow {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+  align-items: end;
+}
+
+.stampFrame {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+  background: #eae4d6;
+}
+
+.stampPhoto {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.stampCaptionBar {
+  border-top: 1px solid #dfd8c8;
+  padding-top: 11px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.stampCaptionText {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: #3d3932;
+  margin: 0;
+}
+
+@media (max-width: 1100px) {
+  .topBar {
+    height: auto;
+    padding: 10px 16px;
+    flex-wrap: wrap;
+  }
+
+  .tabBar {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+
+  .bookSpread {
+    width: 100%;
+    aspect-ratio: auto;
+    grid-template-columns: 1fr;
+  }
+
+  .spineShadow {
+    display: none;
+  }
+
+  .crossSpineSpread {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .bleedPhotoLayer,
+  .memoryRightColumn {
+    position: relative;
+    width: 100%;
+    height: auto;
+  }
+}

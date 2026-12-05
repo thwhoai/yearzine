@@ -1,0 +1,348 @@
+{
+  "01.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "food",
+      "quiet_moments"
+    ],
+    "summary": "Morning coffee cup and ceramic saucer in warm table light",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "02.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "architecture",
+      "transit"
+    ],
+    "summary": "Singapore riverfront skyline at late afternoon blue hour",
+    "role": "hero",
+    "cutReason": null
+  },
+  "03.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "food"
+    ],
+    "summary": "Fresh crusty sourdough loaves dusted with flour on dark baker counter",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "04.jpg": {
+    "city": "Penang",
+    "themes": [
+      "trips",
+      "architecture"
+    ],
+    "summary": "Sunlit colonial shophouse facade and painted shutters",
+    "role": "hero",
+    "cutReason": null
+  },
+  "05.jpg": {
+    "city": "Penang",
+    "themes": [
+      "food"
+    ],
+    "summary": "Steaming bowl of broth noodles with chopsticks and soft egg",
+    "role": "hero",
+    "cutReason": null
+  },
+  "06.jpg": {
+    "city": "Penang",
+    "themes": [
+      "food"
+    ],
+    "summary": "Near-duplicate burst shot of the noodle bowl 3 seconds later",
+    "role": "cut",
+    "cutReason": "burst_duplicate"
+  },
+  "07.jpg": {
+    "city": "Penang",
+    "themes": [
+      "food"
+    ],
+    "summary": "Pan-seared pleated dumplings plated on stoneware",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "08.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "quiet_moments"
+    ],
+    "summary": "Afternoon window light across linen curtains and quiet timber chair",
+    "role": "hero",
+    "cutReason": null
+  },
+  "09.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "food"
+    ],
+    "summary": "Fresh tangerines and market citrus stacked in morning light",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "10.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "quiet_moments"
+    ],
+    "summary": "Printed paper bill and receipt notes on table",
+    "role": "cut",
+    "cutReason": "receipt_or_document"
+  },
+  "11.jpg": {
+    "city": "Tokyo",
+    "themes": [
+      "transit",
+      "trips"
+    ],
+    "summary": "Evening city intersection with neon reflections and pedestrians",
+    "role": "cover_candidate",
+    "cutReason": null
+  },
+  "12.jpg": {
+    "city": "Tokyo",
+    "themes": [
+      "transit",
+      "architecture"
+    ],
+    "summary": "Narrow rain-dampened alley lined with glowing lantern signs",
+    "role": "hero",
+    "cutReason": null
+  },
+  "13.jpg": {
+    "city": "Tokyo",
+    "themes": [
+      "food"
+    ],
+    "summary": "Sliced sashimi and nigiri arranged on slate counter",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "14.jpg": {
+    "city": "Tokyo",
+    "themes": [
+      "transit",
+      "quiet_moments"
+    ],
+    "summary": "Early morning commuter platform and train lines in soft haze",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "15.jpg": {
+    "city": "Kyoto",
+    "themes": [
+      "trips",
+      "architecture"
+    ],
+    "summary": "Wooden machiya street at dusk with warm lanterns",
+    "role": "hero",
+    "cutReason": null
+  },
+  "16.jpg": {
+    "city": "Kyoto",
+    "themes": [
+      "nature",
+      "quiet_moments"
+    ],
+    "summary": "Tall green bamboo stalks filtering morning light",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "17.jpg": {
+    "city": "Kyoto",
+    "themes": [
+      "food",
+      "quiet_moments"
+    ],
+    "summary": "Whisked green matcha tea in handmade ceramic bowl",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "18.jpg": {
+    "city": "Kyoto",
+    "themes": [
+      "architecture",
+      "trips"
+    ],
+    "summary": "Vermilion shrine torii colonnade in quiet midday shadow",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "19.jpg": {
+    "city": "Taipei",
+    "themes": [
+      "trips",
+      "transit"
+    ],
+    "summary": "Evening urban hillside lanterns overlooking distant city ridge",
+    "role": "hero",
+    "cutReason": null
+  },
+  "20.jpg": {
+    "city": "Taipei",
+    "themes": [
+      "transit"
+    ],
+    "summary": "Motion-blurred pocket frame of evening street lights",
+    "role": "cut",
+    "cutReason": "motion_blur"
+  },
+  "21.jpg": {
+    "city": "Taipei",
+    "themes": [
+      "food"
+    ],
+    "summary": "Charred skewers and grill smoke at late-night counter",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "22.jpg": {
+    "city": "Penang",
+    "themes": [
+      "nature",
+      "trips"
+    ],
+    "summary": "Wide pastel shoreline wave rolling onto bright sand at sunset",
+    "role": "hero",
+    "cutReason": null
+  },
+  "23.jpg": {
+    "city": "Penang",
+    "themes": [
+      "people",
+      "trips"
+    ],
+    "summary": "Friends standing together outdoors in warm golden-hour sun",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "24.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "nature",
+      "quiet_moments"
+    ],
+    "summary": "Coastal horizon line and calm morning surf",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "25.jpg": {
+    "city": "Penang",
+    "themes": [
+      "trips",
+      "transit"
+    ],
+    "summary": "Open boat hull gliding across glassy coastal bay water",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "26.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "food",
+      "people"
+    ],
+    "summary": "Warm glowing corner restaurant interior seen through glass at night",
+    "role": "hero",
+    "cutReason": null
+  },
+  "27.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "food"
+    ],
+    "summary": "Hot wok-tossed noodles with herbs and chili oil on ceramic plate",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "28.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "people"
+    ],
+    "summary": "Silhouetted group gathering under late summer dusk sky",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "29.jpg": {
+    "city": "Tokyo",
+    "themes": [
+      "transit"
+    ],
+    "summary": "Moving train seen across steel tracks in crisp morning light",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "30.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "food",
+      "people"
+    ],
+    "summary": "Overhead wooden table with poured iced coffee and shared cups",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "31.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "architecture"
+    ],
+    "summary": "Severely underexposed dark pocket frame",
+    "role": "cut",
+    "cutReason": "underexposed"
+  },
+  "32.jpg": {
+    "city": "Penang",
+    "themes": [
+      "transit",
+      "trips",
+      "nature"
+    ],
+    "summary": "Deep blue ocean swell and white foam from deck rail at twilight",
+    "role": "hero",
+    "cutReason": null
+  },
+  "33.jpg": {
+    "city": "Kyoto",
+    "themes": [
+      "nature",
+      "quiet_moments"
+    ],
+    "summary": "Blue alpine ridge beneath clear night stars",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "34.jpg": {
+    "city": "Taipei",
+    "themes": [
+      "nature",
+      "quiet_moments"
+    ],
+    "summary": "Wide still valley river reflecting pale late-afternoon sky",
+    "role": "hero",
+    "cutReason": null
+  },
+  "35.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "quiet_moments",
+      "architecture"
+    ],
+    "summary": "Framed paper prints leaning along warm plaster shelf in morning sun",
+    "role": "supporting",
+    "cutReason": null
+  },
+  "36.jpg": {
+    "city": "Singapore",
+    "themes": [
+      "food"
+    ],
+    "summary": "Wooden crates of seasonal vegetables and produce at morning stall",
+    "role": "supporting",
+    "cutReason": null
+  }
+}

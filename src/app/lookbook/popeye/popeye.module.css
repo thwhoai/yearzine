@@ -1,0 +1,842 @@
+.studioShell {
+  min-height: 100vh;
+  background: var(--studio-bg, #f6f3ec);
+  color: var(--studio-ink, #161513);
+  display: flex;
+  flex-direction: column;
+}
+
+.topBar {
+  height: 44px;
+  min-height: 44px;
+  background: var(--studio-bar, #efeae0);
+  border-bottom: 1px solid var(--studio-rule, #d8d0c1);
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.topBarLeft {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.backLink {
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: #161513;
+  text-decoration: none;
+  letter-spacing: 0.02em;
+  padding: 4px 8px;
+  border: 1px solid #d8d0c1;
+  background: #faf8f3;
+  white-space: nowrap;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.backLink:hover {
+  border-color: #161513;
+  background: #ffffff;
+}
+
+.directionLabel {
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #4b463d;
+  white-space: nowrap;
+}
+
+.tabBar {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid #161513;
+  background: #faf8f3;
+}
+
+.tabItem {
+  font-family: var(--font-sans), sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 7px 12px;
+  color: #161513;
+  text-decoration: none;
+  border-right: 1px solid #d8d0c1;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.tabItem:last-child {
+  border-right: none;
+}
+
+.tabItem:hover {
+  background: #efeae0;
+}
+
+.tabItemActive {
+  background: #161513;
+  color: #faf8f3;
+  font-weight: 600;
+}
+
+.tabItemActive:hover {
+  background: #161513;
+  color: #faf8f3;
+}
+
+/* Studio desk workspace framing the open 2-page spread */
+.deskStage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 28px;
+  min-height: calc(100vh - 44px);
+}
+
+/* ~86% of 1440x900 viewport: 1188x776px open 2-page Tokyo Mook spread */
+.bookWrapper {
+  position: relative;
+  height: min(776px, calc(100vh - 86px));
+  width: min(1210px, calc(100vw - 64px));
+  max-width: calc((100vh - 86px) * 1.535);
+  aspect-ratio: 1.535 / 1;
+}
+
+/* Subtle 3-sheet stacked paper edge underneath the open mook */
+.bookWrapper::before,
+.bookWrapper::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  background: #f2ede2;
+  border: 1px solid #d5ccbc;
+}
+
+.bookWrapper::before {
+  inset: 4px -5px -5px -5px;
+  z-index: 0;
+}
+
+.bookWrapper::after {
+  inset: 2px -2.5px -2.5px -2.5px;
+  background: #f7f3ea;
+  z-index: 1;
+}
+
+.spread {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  height: 100%;
+  background: #faf8f3;
+  border: 1px solid rgba(22, 21, 19, 0.2);
+  box-shadow:
+    0 22px 48px rgba(22, 21, 19, 0.13),
+    0 4px 12px rgba(22, 21, 19, 0.06);
+  overflow: hidden;
+}
+
+/* Realistic center spine shadow crease */
+.spineGutter {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 34px;
+  transform: translateX(-50%);
+  z-index: 30;
+  background: linear-gradient(
+    90deg,
+    rgba(20, 20, 19, 0) 0%,
+    rgba(20, 20, 19, 0.04) 24%,
+    rgba(20, 20, 19, 0.11) 46%,
+    rgba(20, 20, 19, 0.24) 50%,
+    rgba(255, 255, 255, 0.18) 53%,
+    rgba(20, 20, 19, 0.08) 64%,
+    rgba(20, 20, 19, 0) 100%
+  );
+}
+
+.page {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* =========================================================
+   SLIDE 1: COVER + PHOTO-STRIP CONTENTS
+   ========================================================= */
+
+.coverPage {
+  background: #141413;
+  color: #faf8f3;
+}
+
+.coverPhoto {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 44%;
+  display: block;
+}
+
+.coverTopScrim {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 38%;
+  background: linear-gradient(
+    180deg,
+    rgba(12, 11, 10, 0.8) 0%,
+    rgba(12, 11, 10, 0.48) 58%,
+    rgba(12, 11, 10, 0) 100%
+  );
+  pointer-events: none;
+}
+
+.coverBottomScrim {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 30%;
+  background: linear-gradient(
+    0deg,
+    rgba(12, 11, 10, 0.9) 0%,
+    rgba(12, 11, 10, 0.54) 60%,
+    rgba(12, 11, 10, 0) 100%
+  );
+  pointer-events: none;
+}
+
+.coverOverlay {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  padding: 24px 28px 22px 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.coverMastheadWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.coverMasthead {
+  margin: 0;
+  font-family: var(--font-display), sans-serif;
+  font-style: normal;
+  font-weight: 800;
+  font-size: clamp(5.2rem, 8.6vw, 7.6rem);
+  line-height: 0.84;
+  letter-spacing: -0.025em;
+  color: #f2c938;
+  text-transform: uppercase;
+}
+
+.coverSubMeta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-top: 1px solid rgba(242, 201, 56, 0.55);
+  padding-top: 7px;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: #faf8f3;
+}
+
+.coverFooter {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  border-top: 1px solid rgba(250, 248, 243, 0.5);
+  padding-top: 10px;
+}
+
+.coverYear {
+  font-family: var(--font-display), sans-serif;
+  font-style: normal;
+  font-weight: 800;
+  font-size: 46px;
+  line-height: 0.86;
+  letter-spacing: -0.02em;
+  color: #f2c938;
+}
+
+.coverStampBlock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+}
+
+.coverStampMain {
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  color: #faf8f3;
+}
+
+.coverStampFolio {
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  color: #f2c938;
+  letter-spacing: 0.06em;
+}
+
+/* Right Page: Contents */
+.contentsPage {
+  background: #faf8f3;
+  color: #141413;
+  padding: 24px 26px 22px 30px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.contentsHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  border-bottom: 2px solid #141413;
+  padding-bottom: 8px;
+}
+
+.contentsTitle {
+  margin: 0;
+  font-family: var(--font-display), sans-serif;
+  font-style: normal;
+  font-weight: 800;
+  font-size: 44px;
+  line-height: 0.88;
+  letter-spacing: -0.015em;
+  text-transform: uppercase;
+  color: #141413;
+}
+
+.contentsMeta {
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: #4b463d;
+}
+
+.contentsList {
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+}
+
+.contentsRow {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 172px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #d8d0c1;
+}
+
+.contentsFolio {
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: #141413;
+  font-variant-numeric: tabular-nums;
+}
+
+.contentsTextCol {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.contentsChapterTitle {
+  font-family: var(--font-sans), sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #141413;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.contentsChapterDate {
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  color: #4b463d;
+  letter-spacing: 0.03em;
+}
+
+.contentsStripWrap {
+  width: 172px;
+  height: 30px;
+  overflow: hidden;
+  border: 1px solid #d8d0c1;
+  background: #eae4d7;
+}
+
+.contentsStripImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.colophonBlock {
+  margin-top: 12px;
+  border-top: 2px solid #141413;
+}
+
+.colophonHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid #141413;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: #141413;
+}
+
+.colophonTable {
+  display: flex;
+  flex-direction: column;
+}
+
+.colophonRow {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 12px;
+  padding: 5px 0;
+  border-bottom: 1px solid #d8d0c1;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.colophonKey {
+  color: #4b463d;
+  letter-spacing: 0.04em;
+}
+
+.colophonValue {
+  color: #141413;
+  font-weight: 500;
+  text-align: right;
+}
+
+/* =========================================================
+   SLIDE 2: GIANT-MONTH CANARY STOCK OPENER
+   ========================================================= */
+
+.canaryPageLeft,
+.canaryPageRight {
+  background: #f2c938;
+  color: #141413;
+  display: grid;
+  grid-template-rows: auto auto 1fr 132px;
+  align-content: stretch;
+}
+
+.canaryPageLeft {
+  padding: 22px 0 22px 26px;
+}
+
+.canaryPageRight {
+  padding: 22px 26px 22px 0;
+}
+
+.canaryTopBarLeft {
+  margin-right: 22px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(20, 20, 19, 0.4);
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: #141413;
+}
+
+.canaryTopBarRight {
+  margin-left: 22px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(20, 20, 19, 0.4);
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: #141413;
+}
+
+.canaryWordBandLeft {
+  display: flex;
+  justify-content: flex-end;
+  padding-right: 1px;
+  margin-top: 26px;
+}
+
+.canaryWordBandRight {
+  display: flex;
+  justify-content: flex-start;
+  padding-left: 1px;
+  margin-top: 26px;
+}
+
+.canaryMonthWord {
+  margin: 0;
+  font-family: var(--font-display), sans-serif;
+  font-style: normal;
+  font-weight: 800;
+  font-size: clamp(5.5rem, 11vw, 9.5rem);
+  line-height: 0.82;
+  letter-spacing: -0.04em;
+  color: #141413;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.canaryStripLeft {
+  display: grid;
+  grid-template-columns: 1.08fr 0.92fr;
+  gap: 16px;
+  align-items: center;
+  align-self: center;
+  padding-right: 22px;
+}
+
+.canaryStripRight {
+  display: grid;
+  grid-template-columns: 0.94fr 1.06fr;
+  gap: 16px;
+  align-items: center;
+  align-self: center;
+  padding-left: 22px;
+}
+
+.proofCard {
+  position: relative;
+  border: 4px solid #faf8f3;
+  background: #faf8f3;
+  overflow: hidden;
+}
+
+.proofTall {
+  aspect-ratio: 4 / 3;
+}
+
+.proofOffsetDown {
+  aspect-ratio: 5 / 4;
+  transform: translateY(14px);
+}
+
+.proofSquare {
+  aspect-ratio: 4 / 3;
+  transform: translateY(-10px);
+}
+
+.proofWide {
+  aspect-ratio: 16 / 11;
+  transform: translateY(8px);
+}
+
+.proofImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.proofCallout {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: #faf8f3;
+  color: #141413;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 4px 6px;
+  letter-spacing: 0.03em;
+}
+
+.canaryBottomLeft {
+  margin-right: 22px;
+  border-top: 1.5px solid #141413;
+  padding-top: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.canaryNote {
+  margin: 0;
+  font-family: var(--font-sans), sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  max-width: 340px;
+  color: #141413;
+}
+
+.canaryFolio {
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: #141413;
+  white-space: nowrap;
+}
+
+.museumLegendWrap {
+  margin-left: 22px;
+  border-top: 1.5px solid #141413;
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.museumLegendHeader {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.07em;
+  color: #141413;
+}
+
+.museumLegendList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.museumLegendItem {
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #141413;
+  letter-spacing: 0.01em;
+}
+
+/* =========================================================
+   SLIDE 3: "TASTIES" 9-PHOTO CULINARY CATALOG
+   ========================================================= */
+
+.tastiesLeft {
+  background: #faf8f3;
+  color: #141413;
+  padding: 22px 26px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.tastiesHeader {
+  border-bottom: 2px solid #141413;
+  padding-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tastiesTitleRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.tastiesMasthead {
+  margin: 0;
+  font-family: var(--font-display), sans-serif;
+  font-style: normal;
+  font-weight: 800;
+  font-size: 80px;
+  line-height: 0.82;
+  letter-spacing: -0.025em;
+  text-transform: uppercase;
+  color: #141413;
+}
+
+.tastiesFolio {
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: #4b463d;
+  letter-spacing: 0.06em;
+}
+
+.tastiesSubhead {
+  margin: 0;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.07em;
+  color: #141413;
+}
+
+.tastiesTopTrio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.squarePlate {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  background: #eae4d7;
+  border: 1px solid #d8d0c1;
+}
+
+.squarePlateImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.plateCornerTag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: #faf8f3;
+  color: #141413;
+  border-right: 1px solid #d8d0c1;
+  border-bottom: 1px solid #d8d0c1;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 4px 6px;
+}
+
+.tastiesLegendGrid {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 16px;
+  border-top: 1.5px solid #141413;
+  padding-top: 12px;
+}
+
+.tastiesLegendCol {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tastiesLegendRow {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #e4ddd0;
+}
+
+.tastiesLegendMeta {
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.28;
+  color: #141413;
+  font-variant-numeric: tabular-nums;
+}
+
+.tastiesLegendDish {
+  font-family: var(--font-sans), sans-serif;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.3;
+  color: #4b463d;
+}
+
+/* Right Page: Tight, rhythmic 3x2 square grid of plates 04-09 */
+.tastiesRight {
+  background: #faf8f3;
+  color: #141413;
+  padding: 22px 24px 20px 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tastiesRightHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1.5px solid #141413;
+  padding-bottom: 8px;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: #141413;
+}
+
+.tastiesSixGridWrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tastiesSixGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  max-width: 444px;
+}
+
+.tastiesRightFooter {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-top: 1px solid #d8d0c1;
+  padding-top: 8px;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  color: #4b463d;
+  letter-spacing: 0.04em;
+}

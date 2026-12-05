@@ -1,6 +1,10 @@
 :root {
-  --ink: #111111;
-  --paper: #ffffff;
+  --studio-bg: #f6f3ec;
+  --studio-bar: #efeae0;
+  --studio-rule: #d8d0c1;
+  --studio-ink: #161513;
+  --studio-muted: #575248;
+  --sheet-paper: #faf8f3;
 }
 
 *,
@@ -13,55 +17,319 @@ html,
 body {
   margin: 0;
   padding: 0;
+  background: var(--studio-bg);
+  color: var(--studio-ink);
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
 }
 
-body {
-  background: var(--paper);
-  color: var(--ink);
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  line-height: 1.5;
+.font-display {
+  font-family: var(--font-display), "Arial Narrow", sans-serif;
+  font-style: normal;
 }
 
-.shell {
-  max-width: 64rem;
-  margin: 0 auto;
-  padding: 4rem 1.5rem;
+.font-serif {
+  font-family: var(--font-serif), Georgia, serif;
+  font-style: normal;
 }
 
-/*
- * Print foundation for 300-DPI full-bleed spreads.
- *
- * Default trim is A4; the PDF renderer (src/lib/pdf.ts) passes the
- * configured trim size to Chromium and `preferCSSPageSize` lets this
- * @page rule win. Margins stay at zero: spreads bleed to the trim edge.
- */
+.font-mono {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Chapter background & high-contrast ink tokens */
+.yz-theme-paper {
+  --ch-bg: #faf8f3;
+  --ch-ink: #141413;
+  --ch-muted: #575248;
+  --ch-rule: #d8d0c1;
+}
+
+.yz-theme-canary {
+  --ch-bg: #f2c938;
+  --ch-ink: #141413;
+  --ch-muted: #3e3308;
+  --ch-rule: #c9a31e;
+}
+
+.yz-theme-sky {
+  --ch-bg: #b8d8eb;
+  --ch-ink: #102131;
+  --ch-muted: #2e4b66;
+  --ch-rule: #8bb5ce;
+}
+
+.yz-theme-navy {
+  --ch-bg: #132238;
+  --ch-ink: #f5f2ea;
+  --ch-muted: #b5c4d8;
+  --ch-rule: #2b4162;
+}
+
+.yz-theme-rose {
+  --ch-bg: #e8a6b4;
+  --ch-ink: #1f1216;
+  --ch-muted: #54323b;
+  --ch-rule: #c78190;
+}
+
+.yz-theme-vermilion {
+  --ch-bg: #d93829;
+  --ch-ink: #faf6f0;
+  --ch-muted: #f5c6c0;
+  --ch-rule: #a8261a;
+}
+
+/* Tactile 3-sheet stepped physical paper stack rim (Direction B) */
+.yz-book-stack {
+  position: relative;
+  width: 100%;
+  box-shadow:
+    0 0 0 1px #cfc6b4,
+    -3px 3px 0 0 #f0eadc,
+    -3px 3px 0 1px #c7beaa,
+    3px 3px 0 0 #f0eadc,
+    3px 3px 0 1px #c7beaa,
+    0 4px 0 0 #ece5d5,
+    0 4px 0 1px #c7beaa,
+    -6px 6px 0 0 #e6dfd0,
+    -6px 6px 0 1px #bcb29e,
+    6px 6px 0 0 #e6dfd0,
+    6px 6px 0 1px #bcb29e,
+    0 8px 0 0 #e2dac8,
+    0 8px 0 1px #bcb29e,
+    -9px 9px 0 0 #ddd5c3,
+    -9px 9px 0 1px #afa48f,
+    9px 9px 0 0 #ddd5c3,
+    9px 9px 0 1px #afa48f,
+    0 12px 0 0 #dad1bd,
+    0 12px 0 1px #afa48f,
+    0 28px 60px rgba(22, 21, 19, 0.14),
+    0 8px 18px rgba(22, 21, 19, 0.08);
+}
+
+/* 2-page magazine spread container on screen */
+.yz-spread {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  background: var(--sheet-paper);
+  box-shadow:
+    0 14px 36px rgba(22, 21, 19, 0.09),
+    0 0 0 1px rgba(22, 21, 19, 0.1);
+  overflow: hidden;
+}
+
+.yz-book-stack .yz-spread {
+  box-shadow: none;
+}
+
+.yz-spread[data-trim="a4"] {
+  aspect-ratio: 1.414 / 1;
+}
+
+.yz-spread[data-trim="us_magazine"] {
+  aspect-ratio: 1.535 / 1;
+}
+
+.yz-spread-gutter {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 44px;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    90deg,
+    rgba(22, 21, 19, 0) 0%,
+    rgba(22, 21, 19, 0.03) 26%,
+    rgba(22, 21, 19, 0.085) 44%,
+    rgba(22, 21, 19, 0.2) 49.5%,
+    rgba(255, 252, 244, 0.14) 51.5%,
+    rgba(22, 21, 19, 0.07) 57%,
+    rgba(22, 21, 19, 0.02) 74%,
+    rgba(22, 21, 19, 0) 100%
+  );
+  z-index: 25;
+}
+
+.yz-paper-grain {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.03;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+  z-index: 30;
+}
+
+.yz-page {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ch-bg, var(--sheet-paper));
+  color: var(--ch-ink, var(--studio-ink));
+}
+
+/* Deterministic SVG duotone washers */
+.yz-duotone-cobalt {
+  filter: url(#yz-duotone-cobalt);
+}
+
+.yz-duotone-olive {
+  filter: url(#yz-duotone-olive);
+}
+
+.yz-duotone-terracotta {
+  filter: url(#yz-duotone-terracotta);
+}
+
+/* Inline editable text affordance */
+.yz-editable {
+  outline: none;
+  border-radius: 2px;
+  transition: background-color 120ms ease;
+}
+
+.yz-editable[contenteditable="true"]:hover {
+  background: rgba(22, 21, 19, 0.06);
+  box-shadow: 0 0 0 1px rgba(22, 21, 19, 0.2);
+  cursor: text;
+}
+
+.yz-editable[contenteditable="true"]:focus {
+  background: rgba(255, 255, 255, 0.72);
+  color: #141413;
+  box-shadow: 0 0 0 1.5px #141413;
+}
+
+/* Studio buttons & hairline pills */
+.yz-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid var(--studio-rule);
+  background: var(--sheet-paper);
+  color: var(--studio-ink);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.yz-btn:hover:not(:disabled) {
+  border-color: var(--studio-ink);
+  background: #ffffff;
+}
+
+.yz-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.yz-btn-primary {
+  background: var(--studio-ink);
+  border-color: var(--studio-ink);
+  color: var(--studio-bg);
+}
+
+.yz-btn-primary:hover:not(:disabled) {
+  background: #2b2925;
+  border-color: #2b2925;
+}
+
+.yz-seg-group {
+  display: inline-flex;
+  border: 1px solid var(--studio-rule);
+  background: var(--studio-bg);
+}
+
+.yz-seg-btn {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 0.42rem 0.65rem;
+  border: none;
+  border-right: 1px solid var(--studio-rule);
+  background: transparent;
+  color: var(--studio-muted);
+  cursor: pointer;
+}
+
+.yz-seg-btn:last-child {
+  border-right: none;
+}
+
+.yz-seg-btn[data-active="true"] {
+  background: var(--studio-ink);
+  color: var(--studio-bg);
+}
+
+@media (max-width: 900px) {
+  .yz-spread {
+    grid-template-columns: 1fr;
+    aspect-ratio: auto !important;
+  }
+
+  .yz-spread-gutter {
+    display: none;
+  }
+
+  .yz-page {
+    aspect-ratio: 210 / 297;
+  }
+}
+
+/* Print CSS foundation (upgraded for full-bleed /print/[sessionId] in Checkpoint 4) */
 @page {
-  size: 210mm 297mm;
+  size: 216mm 303mm;
   margin: 0;
 }
 
 @media print {
   html,
   body {
-    width: 210mm;
     background: #ffffff;
   }
 
-  .shell {
-    max-width: none;
-    margin: 0;
-    padding: 0;
+  .yz-no-print {
+    display: none !important;
   }
 
-  /* Each spread is exactly one page. */
-  .spread {
-    width: 100%;
-    height: 100%;
+  .yz-spread-gutter,
+  .yz-paper-grain {
+    display: none !important;
+  }
+
+  .yz-book-stack {
+    box-shadow: none !important;
+  }
+
+  .yz-spread {
+    display: block;
+    box-shadow: none;
+    background: transparent;
+    aspect-ratio: auto !important;
+  }
+
+  .yz-page {
+    width: 100vw;
+    height: 100vh;
     break-after: page;
     page-break-after: always;
   }
 
-  .spread:last-child {
+  .yz-page:last-child {
     break-after: auto;
     page-break-after: auto;
   }

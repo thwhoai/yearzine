@@ -24,7 +24,8 @@ RUN npm run build
 FROM base AS runner
 ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0 \
-    PORT=8080
+    PORT=8080 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
 # System fonts: Liberation (sans/serif/mono metric-compatible with
 # Arial/Times/Courier) and DejaVu for coverage. Chromium embeds whichever
@@ -33,10 +34,11 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends \
      fonts-liberation \
      fonts-dejavu-core \
+     ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
-# Production node_modules give us the Playwright CLI and runtime; install
-# Chromium plus its OS-level shared library dependencies.
+# Production node_modules give us Playwright, sharp, and exifr; install
+# Chromium plus its OS-level shared library dependencies into /ms-playwright.
 COPY package.json package-lock.json ./
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 RUN npm ci --omit=dev \
