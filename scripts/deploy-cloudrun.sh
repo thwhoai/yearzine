@@ -36,9 +36,12 @@ if [[ ! -f "$ENV_FILE" ]]; then
   exit 1
 fi
 
-TMP_ENV="$(mktemp "${TMPDIR:-/tmp}/yearzine-cloudrun-env.XXXXXX.yaml")"
+TMP_ENV_DIR="$(mktemp -d "${TMPDIR:-/tmp}/yearzine-cloudrun-env.XXXXXX")"
+chmod 700 "$TMP_ENV_DIR"
+TMP_ENV="${TMP_ENV_DIR}/env.yaml"
+touch "$TMP_ENV"
 chmod 600 "$TMP_ENV"
-trap 'rm -f "$TMP_ENV"' EXIT
+trap 'rm -rf "$TMP_ENV_DIR"' EXIT
 
 python3 - "$ENV_FILE" "$TMP_ENV" <<'PY'
 import json
@@ -106,7 +109,8 @@ gcloud run deploy yearzine \
   --max-instances 1 \
   --concurrency 80 \
   --session-affinity \
-  --env-vars-file "$TMP_ENV"
+  --env-vars-file "$TMP_ENV" \
+  --quiet
 
 SERVICE_URL="$(gcloud run services describe yearzine --project "$PROJECT_ID" --region asia-southeast1 --format='value(status.url)')"
 echo ""

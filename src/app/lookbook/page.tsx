@@ -95,7 +95,10 @@ export default function LookbookIndexPage() {
               textTransform: "uppercase",
             }}
           >
-            YEARZINE · ART DIRECTION LOOKBOOK
+            <Link href="/" style={{ color: "inherit", textDecoration: "none" }}>
+              YEARZINE
+            </Link>{" "}
+            · ART DIRECTION LOOKBOOK
           </span>
         </div>
         <span

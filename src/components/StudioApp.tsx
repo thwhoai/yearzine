@@ -877,16 +877,19 @@ export function StudioApp() {
             justifyContent: "space-between",
           }}
         >
-          <span
+          <Link
+            href="/"
             className="font-display"
             style={{
               fontSize: "20px",
               fontWeight: 800,
               letterSpacing: "0.01em",
+              color: "inherit",
+              textDecoration: "none",
             }}
           >
             YEARZINE
-          </span>
+          </Link>
           <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
             <Link
               href="/lookbook"
@@ -1386,16 +1389,27 @@ export function StudioApp() {
             minWidth: 0,
           }}
         >
-          <span
+          <button
+            type="button"
+            onClick={handleResetArchive}
+            disabled={isBusy}
+            title="Back to Yearzine home"
+            aria-label="Back to Yearzine home"
             className="font-display"
             style={{
+              background: "transparent",
+              border: "none",
+              padding: 0,
+              color: "inherit",
+              cursor: isBusy ? "not-allowed" : "pointer",
               fontSize: "20px",
               fontWeight: 800,
               letterSpacing: "0.01em",
+              lineHeight: 1,
             }}
           >
             YEARZINE
-          </span>
+          </button>
           <span
             aria-hidden="true"
             style={{ width: "1px", height: "16px", background: "#cfc6b4" }}
