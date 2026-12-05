@@ -3,7 +3,11 @@
 import React from "react";
 import { EditableText } from "@/components/EditableText";
 import type { PhotoAsset } from "@/lib/schema";
-import type { SpreadTemplateProps } from "./types";
+import {
+  cleanCaptionText,
+  dedupeDateRange,
+  type SpreadTemplateProps,
+} from "./types";
 
 function formatPageNumber(num: number): string {
   return `p. ${String(num).padStart(2, "0")}`;
@@ -17,12 +21,6 @@ function buildLeadStamp(photo: PhotoAsset | undefined): string {
   return parts.length > 0 ? parts.join(" · ") : photo.fileName;
 }
 
-function stripExifPrefix(raw: string): string {
-  // Baseline planner builds captions as "DD/MM/YY · HH:mm · City — Description"
-  const match = raw.match(/^\d{2}\/\d{2}\/\d{2}\s+·\s+[^—]+—\s+(.+)$/);
-  return match ? match[1].trim() : raw.trim();
-}
-
 function truncateAtWord(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
   const sliced = text.slice(0, maxChars);
@@ -30,37 +28,21 @@ function truncateAtWord(text: string, maxChars: number): string {
   return (lastSpace > 16 ? sliced.slice(0, lastSpace) : sliced).trimEnd() + "…";
 }
 
-function buildLeadCaption(existing: string | undefined): string {
-  if (!existing || !existing.trim()) {
-    return "Still river water holding late-afternoon sky";
-  }
-  return stripExifPrefix(existing);
-}
-
 function buildStampMeta(photo: PhotoAsset | undefined, index: number): string {
   const tag = `(0${index})`;
-  if (!photo) return tag;
-  const dateCity = [photo.dateStamp, photo.locationLabel]
+  const stamp = photo?.timeStamp || photo?.dateStamp;
+  return [tag, stamp]
     .filter((part): part is string => Boolean(part && part.trim()))
-    .join(" ");
-  return dateCity ? `${tag} ${dateCity}` : tag;
+    .join(" · ");
 }
 
 function buildStampCaption(
   photo: PhotoAsset | undefined,
-  existing: string | undefined,
-  index: number
+  existing: string | undefined
 ): string {
-  if (existing && existing.trim()) {
-    const hasAutoPrefix = /^\d{2}\/\d{2}\/\d{2}\s+·\s+[^—]+—\s+/.test(existing);
-    const cleaned = stripExifPrefix(existing);
-    return hasAutoPrefix ? truncateAtWord(cleaned, 40) : cleaned;
-  }
-  if (!photo) return `Plate 0${index}`;
-  const parts = [photo.locationLabel, photo.dateStamp].filter(
-    (part): part is string => Boolean(part && part.trim())
-  );
-  return parts.length > 0 ? parts.join(" · ") : photo.fileName;
+  const cleaned = cleanCaptionText(existing, photo);
+  if (cleaned) return truncateAtWord(cleaned, 44);
+  return photo?.locationLabel?.trim() || "Study frame";
 }
 
 export function QuietSpread({
@@ -76,7 +58,17 @@ export function QuietSpread({
 
   const chapterLabel = spread.chapterLabel || "Quiet interval";
   const leadStamp = buildLeadStamp(leadPhoto);
-  const leadCaption = buildLeadCaption(leadId ? spread.captions[leadId] : undefined);
+  const cleanDateRange = dedupeDateRange(spread.dateRangeLabel);
+  const topDateLabel =
+    cleanDateRange &&
+    cleanDateRange !== leadStamp &&
+    !leadStamp.includes(cleanDateRange)
+      ? cleanDateRange
+      : "";
+  const leadCaption = cleanCaptionText(
+    leadId ? spread.captions[leadId] : undefined,
+    leadPhoto
+  );
   const headlineText = spread.headline || "Valley Water Before Dusk · 08/11/26";
   const noteText =
     spread.note ||
@@ -115,7 +107,7 @@ export function QuietSpread({
               onUpdateSpread?.(spread.id, { chapterLabel: val })
             }
           />
-          <span>{spread.dateRangeLabel || leadPhoto?.dateStamp || "Rest"}</span>
+          {topDateLabel ? <span>{topDateLabel}</span> : null}
         </div>
 
         <figure
@@ -138,7 +130,7 @@ export function QuietSpread({
             {leadPhoto ? (
               <img
                 src={leadPhoto.url}
-                alt={leadCaption}
+                alt={leadCaption || leadStamp}
                 style={{
                   width: "100%",
                   height: "100%",
@@ -169,7 +161,7 @@ export function QuietSpread({
             >
               {leadStamp}
             </span>
-            {leadId ? (
+            {leadId && leadCaption ? (
               <span
                 style={{
                   fontFamily: "var(--font-serif), Georgia, serif",
@@ -205,7 +197,6 @@ export function QuietSpread({
           }}
         >
           <span>{formatPageNumber(startPage)}</span>
-          <span>{leadPhoto?.locationLabel || "Quiet plate"}</span>
         </div>
       </div>
 
@@ -301,8 +292,7 @@ export function QuietSpread({
                 const meta = buildStampMeta(photo, idx + 1);
                 const caption = buildStampCaption(
                   photo,
-                  spread.captions[pid],
-                  idx + 1
+                  spread.captions[pid]
                 );
                 return (
                   <figure

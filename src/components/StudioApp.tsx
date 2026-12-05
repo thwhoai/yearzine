@@ -3,7 +3,16 @@
 import Link from "next/link";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { FlatPlanWall, formatSpreadFolio, getSpreadLabel } from "@/components/FlatPlanWall";
+import { EditorialDecisionsDrawer } from "@/components/EditorialDecisionsDrawer";
+import {
+  FlatPlanWall,
+  formatSpreadFolio,
+  getSpreadLabel,
+} from "@/components/FlatPlanWall";
+import {
+  GeminiKeyModal,
+  readStoredGeminiKey,
+} from "@/components/GeminiKeyModal";
 import { GooglePhotosPickerModal } from "@/components/GooglePhotosPickerModal";
 import { SpreadRenderer } from "@/components/templates/SpreadRenderer";
 import type { SpreadUpdatePatch } from "@/components/templates/types";
@@ -11,6 +20,8 @@ import type {
   DensityPreset,
   IssueBundle,
   PhotoAsset,
+  PipelineStage,
+  PipelineStreamEvent,
   PrintTrim,
 } from "@/lib/schema";
 
@@ -40,6 +51,29 @@ const TRIM_OPTIONS: { value: PrintTrim; label: string }[] = [
   { value: "us_magazine", label: "US Mag" },
 ];
 
+type ActiveStageKey = Exclude<PipelineStage, "complete">;
+
+const PIPELINE_STAGES: { key: ActiveStageKey; label: string }[] = [
+  { key: "curating", label: "Curating archive" },
+  { key: "stories", label: "Editing stories" },
+  { key: "art_direction", label: "Art-directing spreads" },
+  { key: "critic", label: "Critic review" },
+];
+
+type StageStateMap = Record<
+  ActiveStageKey,
+  { status: "idle" | "started" | "done"; summary: string }
+>;
+
+function createIdleStages(): StageStateMap {
+  return {
+    curating: { status: "idle", summary: "" },
+    stories: { status: "idle", summary: "" },
+    art_direction: { status: "idle", summary: "" },
+    critic: { status: "idle", summary: "" },
+  };
+}
+
 type FolderInputProps = React.InputHTMLAttributes<HTMLInputElement> & {
   webkitdirectory?: string;
   directory?: string;
@@ -51,7 +85,8 @@ function isImageFile(file: File): boolean {
 }
 
 /**
- * Main Yearzine studio: Intake Desk (demo archive, local camera roll, Google Photos)
+ * Main Yearzine studio: Intake Desk (demo archive, local camera roll, Google Photos),
+ * 4-stage NDJSON curation progress, Editorial Decisions drawer, Gemini key modal,
  * and Active Magazine Studio (Book view with inline editing + Flat-plan Wall).
  */
 export function StudioApp() {
@@ -61,12 +96,38 @@ export function StudioApp() {
   const [density, setDensity] = useState<DensityPreset>("editorial");
   const [trim, setTrim] = useState<PrintTrim>("a4");
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
+  const [pipelineStages, setPipelineStages] = useState<StageStateMap | null>(
+    null
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [googleModalOpen, setGoogleModalOpen] = useState(false);
+  const [decisionsOpen, setDecisionsOpen] = useState(false);
+  const [geminiModalOpen, setGeminiModalOpen] = useState(false);
+  const [serverGeminiConfigured, setServerGeminiConfigured] = useState(false);
+  const [browserGeminiKey, setBrowserGeminiKey] = useState("");
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/gemini/status")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { configured?: boolean } | null) => {
+        if (cancelled) return;
+        setBrowserGeminiKey(readStoredGeminiKey());
+        if (data) setServerGeminiConfigured(Boolean(data.configured));
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setBrowserGeminiKey(readStoredGeminiKey());
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const photosById = useMemo<Record<string, PhotoAsset>>(() => {
     if (!bundle) return {};
@@ -81,17 +142,31 @@ export function StudioApp() {
     async (
       sessionId: string,
       nextDensity: DensityPreset,
-      nextTrim: PrintTrim
-    ) => {
-      const res = await fetch("/api/issues/generate", {
+      nextTrim: PrintTrim,
+      explicitApiKey?: string
+    ): Promise<IssueBundle> => {
+      const apiKey =
+        explicitApiKey !== undefined ? explicitApiKey : readStoredGeminiKey();
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        Accept: "application/x-ndjson",
+      };
+      if (apiKey) {
+        headers["x-gemini-api-key"] = apiKey;
+      }
+
+      setPipelineStages(createIdleStages());
+
+      const res = await fetch("/api/issues/generate?stream=1", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           sessionId,
           density: nextDensity,
           trim: nextTrim,
         }),
       });
+
       if (!res.ok) {
         const payload = (await res.json().catch(() => null)) as {
           error?: string;
@@ -103,14 +178,68 @@ export function StudioApp() {
             `Failed to generate issue (${res.status})`
         );
       }
-      return (await res.json()) as IssueBundle;
+
+      const contentType = res.headers.get("content-type") ?? "";
+      if (!contentType.includes("ndjson") || !res.body) {
+        return (await res.json()) as IssueBundle;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let completedBundle: IssueBundle | null = null;
+
+      const processLine = (line: string) => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        const event = JSON.parse(trimmed) as PipelineStreamEvent;
+        if (event.type === "stage") {
+          setPipelineStages((prev) => {
+            const base = prev ?? createIdleStages();
+            return {
+              ...base,
+              [event.stage]: {
+                status: event.status,
+                summary: event.summary,
+              },
+            };
+          });
+          setBusyMessage(event.summary);
+        } else if (event.type === "complete") {
+          completedBundle = event.bundle;
+        } else if (event.type === "error") {
+          throw new Error(event.message);
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          processLine(line);
+        }
+      }
+
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        processLine(buffer);
+      }
+
+      if (!completedBundle) {
+        throw new Error("Issue stream ended without a completed bundle.");
+      }
+
+      return completedBundle;
     },
     []
   );
 
   const handleGenerateDemo = useCallback(async () => {
     setErrorMessage(null);
-    setBusyMessage("Preparing 2026 Demo Issue (36 photos)...");
+    setBusyMessage("Initializing 2026 Demo Issue (36 photos)...");
     try {
       const initRes = await fetch("/api/demo/init", { method: "POST" });
       if (!initRes.ok) {
@@ -127,6 +256,7 @@ export function StudioApp() {
       );
     } finally {
       setBusyMessage(null);
+      setPipelineStages(null);
     }
   }, [density, generateIssueForSession, trim]);
 
@@ -144,16 +274,15 @@ export function StudioApp() {
       try {
         const sessionRes = await fetch("/api/sessions", { method: "POST" });
         if (!sessionRes.ok) {
-          throw new Error(`Could not create upload session (${sessionRes.status})`);
+          throw new Error(
+            `Could not create upload session (${sessionRes.status})`
+          );
         }
         const { sessionId } = (await sessionRes.json()) as { sessionId: string };
 
         for (let i = 0; i < imageFiles.length; i += UPLOAD_BATCH_SIZE) {
           const batch = imageFiles.slice(i, i + UPLOAD_BATCH_SIZE);
-          const uploadedCount = Math.min(
-            i + batch.length,
-            imageFiles.length
-          );
+          const uploadedCount = Math.min(i + batch.length, imageFiles.length);
           setBusyMessage(
             `Ingesting photos (${uploadedCount} of ${imageFiles.length})...`
           );
@@ -171,23 +300,20 @@ export function StudioApp() {
             }
           );
           if (!uploadRes.ok) {
-            throw new Error(
-              `Photo batch upload failed (${uploadRes.status})`
-            );
+            throw new Error(`Photo batch upload failed (${uploadRes.status})`);
           }
         }
 
-        setBusyMessage("Sequencing spreads and editorial layout...");
+        setBusyMessage("Starting editorial pipeline...");
         const generated = await generateIssueForSession(sessionId, density, trim);
         setBundle(generated);
         setActiveSpreadIndex(0);
         setViewMode("book");
       } catch (err) {
-        setErrorMessage(
-          err instanceof Error ? err.message : "Upload failed."
-        );
+        setErrorMessage(err instanceof Error ? err.message : "Upload failed.");
       } finally {
         setBusyMessage(null);
+        setPipelineStages(null);
       }
     },
     [density, generateIssueForSession, trim]
@@ -197,7 +323,7 @@ export function StudioApp() {
     async (sessionId: string) => {
       setGoogleModalOpen(false);
       setErrorMessage(null);
-      setBusyMessage("Composing Google Photos selection into spreads...");
+      setBusyMessage("Composing Google Photos selection...");
       try {
         const generated = await generateIssueForSession(sessionId, density, trim);
         setBundle(generated);
@@ -211,9 +337,38 @@ export function StudioApp() {
         );
       } finally {
         setBusyMessage(null);
+        setPipelineStages(null);
       }
     },
     [density, generateIssueForSession, trim]
+  );
+
+  const handleRecurate = useCallback(
+    async (overrideKey?: string) => {
+      if (!bundle) return;
+      setErrorMessage(null);
+      setBusyMessage("Re-curating current archive...");
+      try {
+        const generated = await generateIssueForSession(
+          bundle.sessionId,
+          density,
+          trim,
+          overrideKey
+        );
+        setBundle(generated);
+        setActiveSpreadIndex((prev) =>
+          Math.min(prev, Math.max(0, generated.issuePlan.spreads.length - 1))
+        );
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error ? err.message : "Could not re-curate archive."
+        );
+      } finally {
+        setBusyMessage(null);
+        setPipelineStages(null);
+      }
+    },
+    [bundle, density, generateIssueForSession, trim]
   );
 
   const handleChangeDensity = useCallback(
@@ -238,6 +393,7 @@ export function StudioApp() {
         );
       } finally {
         setBusyMessage(null);
+        setPipelineStages(null);
       }
     },
     [bundle, generateIssueForSession, trim]
@@ -299,13 +455,17 @@ export function StudioApp() {
     setBundle(null);
     setViewMode("book");
     setActiveSpreadIndex(0);
+    setDecisionsOpen(false);
     setErrorMessage(null);
     setBusyMessage(null);
+    setPipelineStages(null);
   }, []);
 
   // Keyboard ArrowLeft / ArrowRight navigation in Book view
   useEffect(() => {
-    if (!bundle || viewMode !== "book") return;
+    if (!bundle || viewMode !== "book" || decisionsOpen || geminiModalOpen) {
+      return;
+    }
     const total = bundle.issuePlan.spreads.length;
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -330,12 +490,18 @@ export function StudioApp() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [bundle, viewMode]);
+  }, [bundle, viewMode, decisionsOpen, geminiModalOpen]);
 
   const folderAttrs: FolderInputProps = {
     webkitdirectory: "",
     directory: "",
   };
+
+  const geminiButtonLabel = browserGeminiKey
+    ? "Gemini 4 · Key set"
+    : serverGeminiConfigured
+      ? "Gemini 4 · Ready"
+      : "Gemini 4";
 
   // =========================================================================
   // INTAKE DESK
@@ -373,18 +539,28 @@ export function StudioApp() {
           >
             YEARZINE
           </span>
-          <Link
-            href="/lookbook"
-            style={{
-              fontSize: "13px",
-              fontWeight: 500,
-              color: "var(--studio-ink)",
-              textDecoration: "underline",
-              textUnderlineOffset: "4px",
-            }}
-          >
-            View visual direction studies
-          </Link>
+          <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+            <button
+              type="button"
+              className="yz-btn"
+              onClick={() => setGeminiModalOpen(true)}
+              style={{ fontSize: "12px", padding: "5px 10px" }}
+            >
+              {geminiButtonLabel}
+            </button>
+            <Link
+              href="/lookbook"
+              style={{
+                fontSize: "13px",
+                fontWeight: 500,
+                color: "var(--studio-ink)",
+                textDecoration: "underline",
+                textUnderlineOffset: "4px",
+              }}
+            >
+              View visual direction studies
+            </Link>
+          </div>
         </header>
 
         <main
@@ -397,7 +573,7 @@ export function StudioApp() {
             display: "flex",
             flexDirection: "column",
             justifyContent: "space-between",
-            gap: "28px",
+            gap: "24px",
           }}
         >
           {/* Editorial masthead + Primary demo trigger */}
@@ -462,7 +638,7 @@ export function StudioApp() {
               >
                 Generate 2026 Demo Issue (36 photos)
               </button>
-              {busyMessage && (
+              {busyMessage && !pipelineStages && (
                 <span
                   className="font-mono"
                   role="status"
@@ -473,6 +649,13 @@ export function StudioApp() {
               )}
             </div>
           </section>
+
+          {pipelineStages && (
+            <PipelineProgressBar
+              stages={pipelineStages}
+              busyMessage={busyMessage}
+            />
+          )}
 
           {errorMessage && (
             <div
@@ -744,6 +927,16 @@ export function StudioApp() {
             void handleGoogleImported(sessionId);
           }}
         />
+
+        <GeminiKeyModal
+          open={geminiModalOpen}
+          hasActiveBundle={false}
+          onClose={() => setGeminiModalOpen(false)}
+          onSaved={(savedKey) => {
+            setBrowserGeminiKey(savedKey);
+            setGeminiModalOpen(false);
+          }}
+        />
       </div>
     );
   }
@@ -776,11 +969,11 @@ export function StudioApp() {
           minHeight: "44px",
           background: "var(--studio-bar)",
           borderBottom: "1px solid var(--studio-rule)",
-          padding: "0 18px",
+          padding: "0 16px",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: "12px",
+          gap: "10px",
           overflowX: "auto",
         }}
       >
@@ -788,7 +981,7 @@ export function StudioApp() {
           style={{
             display: "flex",
             alignItems: "center",
-            gap: "12px",
+            gap: "10px",
             minWidth: 0,
             whiteSpace: "nowrap",
           }}
@@ -814,22 +1007,13 @@ export function StudioApp() {
             {decisions.totalIngested} ingested · {decisions.totalKept} kept ·{" "}
             {decisions.totalCut} cut · {totalPages} pages
           </span>
-          {busyMessage && (
-            <span
-              className="font-mono"
-              role="status"
-              style={{ fontSize: "12px", color: "var(--studio-ink)" }}
-            >
-              · {busyMessage}
-            </span>
-          )}
         </div>
 
         <div
           style={{
             display: "flex",
             alignItems: "center",
-            gap: "10px",
+            gap: "8px",
             flexShrink: 0,
           }}
         >
@@ -854,7 +1038,11 @@ export function StudioApp() {
           </div>
 
           {/* Density toggle: Loud | Editorial | Quiet */}
-          <div className="yz-seg-group" role="group" aria-label="Editorial density">
+          <div
+            className="yz-seg-group"
+            role="group"
+            aria-label="Editorial density"
+          >
             {DENSITY_OPTIONS.map((opt) => (
               <button
                 key={opt.value}
@@ -889,13 +1077,61 @@ export function StudioApp() {
           <button
             type="button"
             className="yz-btn"
-            style={{ padding: "0.4rem 0.7rem", fontSize: "12px" }}
+            style={{ padding: "5px 9px", fontSize: "12px" }}
+            onClick={() => setDecisionsOpen(true)}
+          >
+            Editorial decisions ({decisions.totalCut} cut · Critic{" "}
+            {decisions.critic.scoreAfter.toFixed(1)})
+          </button>
+
+          <button
+            type="button"
+            className="yz-btn"
+            style={{ padding: "5px 9px", fontSize: "12px" }}
+            onClick={() => setGeminiModalOpen(true)}
+          >
+            {geminiButtonLabel}
+          </button>
+
+          <button
+            type="button"
+            className="yz-btn"
+            style={{ padding: "5px 9px", fontSize: "12px" }}
+            disabled={Boolean(busyMessage)}
+            onClick={() => {
+              void handleRecurate();
+            }}
+          >
+            Re-curate
+          </button>
+
+          <button
+            type="button"
+            className="yz-btn"
+            style={{ padding: "5px 9px", fontSize: "12px" }}
             onClick={handleResetArchive}
           >
             New archive
           </button>
         </div>
       </header>
+
+      {pipelineStages && (
+        <div
+          className="yz-no-print"
+          style={{
+            background: "#FAF8F3",
+            borderBottom: "1px solid var(--studio-rule)",
+            padding: "8px 18px",
+          }}
+        >
+          <PipelineProgressBar
+            stages={pipelineStages}
+            busyMessage={busyMessage}
+            compact
+          />
+        </div>
+      )}
 
       {errorMessage && (
         <div
@@ -1059,6 +1295,131 @@ export function StudioApp() {
             </span>
           </footer>
         </main>
+      )}
+
+      <EditorialDecisionsDrawer
+        open={decisionsOpen}
+        bundle={bundle}
+        photosById={photosById}
+        onClose={() => setDecisionsOpen(false)}
+      />
+
+      <GeminiKeyModal
+        open={geminiModalOpen}
+        hasActiveBundle={true}
+        onClose={() => setGeminiModalOpen(false)}
+        onSaved={(savedKey, recurateNow) => {
+          setBrowserGeminiKey(savedKey);
+          setGeminiModalOpen(false);
+          if (recurateNow) {
+            void handleRecurate(savedKey);
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+function PipelineProgressBar({
+  stages,
+  busyMessage,
+  compact = false,
+}: {
+  stages: StageStateMap;
+  busyMessage: string | null;
+  compact?: boolean;
+}) {
+  return (
+    <div
+      role="status"
+      aria-label="Editorial pipeline progress"
+      style={{
+        border: compact ? "none" : "1px solid var(--studio-rule)",
+        background: compact ? "transparent" : "var(--sheet-paper)",
+        padding: compact ? "0" : "12px 16px",
+        display: "flex",
+        flexDirection: "column",
+        gap: compact ? "6px" : "8px",
+      }}
+    >
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+          gap: "12px",
+        }}
+      >
+        {PIPELINE_STAGES.map((stage, idx) => {
+          const entry = stages[stage.key];
+          const isDone = entry.status === "done";
+          const isActive = entry.status === "started";
+          return (
+            <div
+              key={stage.key}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "4px",
+                borderTop: isDone
+                  ? "2px solid #161513"
+                  : isActive
+                    ? "2px solid #7A5908"
+                    : "2px solid #D8D0C1",
+                paddingTop: "6px",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "6px",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: "12px",
+                    fontWeight: isActive || isDone ? 600 : 400,
+                    color:
+                      isDone || isActive
+                        ? "var(--studio-ink)"
+                        : "var(--studio-muted)",
+                  }}
+                >
+                  {idx + 1}. {stage.label}
+                </span>
+                <span
+                  className="font-mono"
+                  style={{ fontSize: "12px", color: "var(--studio-muted)" }}
+                >
+                  {isDone ? "Done" : isActive ? "Active" : "Pending"}
+                </span>
+              </div>
+              {!compact && entry.summary && (
+                <span
+                  className="font-mono"
+                  style={{
+                    fontSize: "12px",
+                    color: "var(--studio-muted)",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {entry.summary}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {compact && busyMessage && (
+        <div
+          className="font-mono"
+          style={{ fontSize: "12px", color: "var(--studio-muted)" }}
+        >
+          {busyMessage}
+        </div>
       )}
     </div>
   );

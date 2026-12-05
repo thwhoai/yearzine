@@ -3,7 +3,11 @@
 import React from "react";
 import { EditableText } from "@/components/EditableText";
 import type { PhotoAsset } from "@/lib/schema";
-import type { SpreadTemplateProps } from "./types";
+import {
+  cleanCaptionText,
+  dedupeDateRange,
+  type SpreadTemplateProps,
+} from "./types";
 
 function formatFolio(pageNumber: number): string {
   return `p. ${String(pageNumber).padStart(2, "0")}`;
@@ -17,13 +21,26 @@ function splitWordAcrossSpine(word: string): [string, string] {
   return [clean.slice(0, mid), clean.slice(mid)];
 }
 
-function buildDefaultCaption(photo: PhotoAsset, index: number): string {
-  const parts = [photo.dateStamp, photo.locationLabel].filter(Boolean);
-  if (parts.length > 0) return parts.join(" · ");
-  return `Frame ${String(index + 1).padStart(2, "0")}`;
+function stripTrailingDate(headline: string, dateRangeLabel?: string): string {
+  let out = headline.trim();
+  const candidates = [dateRangeLabel, dedupeDateRange(dateRangeLabel)].filter(
+    (c): c is string => Boolean(c && c.trim()),
+  );
+  for (const candidate of candidates) {
+    const escaped = candidate.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(`\\s*[·•–—-]\\s*${escaped}$`), "").trim();
+  }
+  out = out
+    .replace(
+      /\s*[·•–—-]\s*\d{2}\/\d{2}\/\d{2}(?:\s*[·•–—-]\s*\d{2}\/\d{2}\/\d{2})?$/,
+      "",
+    )
+    .trim();
+  return out || headline.trim();
 }
 
 export function GiantMonthOpenerSpread({
+  issue,
   spread,
   photosById,
   editable = false,
@@ -41,6 +58,22 @@ export function GiantMonthOpenerSpread({
 
   const leftFrames = frames.slice(0, 2);
   const rightFrames = frames.slice(2, 4);
+
+  const uniqueCities = Array.from(
+    new Set(
+      frames
+        .map((f) => f.locationLabel?.trim())
+        .filter((loc): loc is string => Boolean(loc)),
+    ),
+  );
+  const leftTopKicker =
+    uniqueCities.length > 0 ? uniqueCities.join(" · ") : "Chapter opener";
+  const leftTopDate =
+    dedupeDateRange(spread.dateRangeLabel) || String(issue.year);
+
+  const rightHeadline = spread.headline
+    ? stripTrailingDate(spread.headline, spread.dateRangeLabel)
+    : `${openerWord} chapter`;
 
   const openerNote =
     spread.note ||
@@ -74,15 +107,8 @@ export function GiantMonthOpenerSpread({
             fontWeight: 500,
           }}
         >
-          <EditableText
-            as="span"
-            value={openerWord}
-            editable={editable}
-            onCommit={(next) =>
-              onUpdateSpread?.(spread.id, { chapterLabel: next })
-            }
-          />
-          <span>{spread.dateRangeLabel || "2026"}</span>
+          <span>{leftTopKicker}</span>
+          <span>{leftTopDate}</span>
         </div>
 
         <div
@@ -141,8 +167,8 @@ export function GiantMonthOpenerSpread({
                 <img
                   src={photo.url}
                   alt={
-                    spread.captions[photo.id] ||
-                    buildDefaultCaption(photo, idx)
+                    cleanCaptionText(spread.captions[photo.id], photo) ||
+                    `Plate ${String(idx + 1).padStart(2, "0")}`
                   }
                   style={{
                     width: "100%",
@@ -238,9 +264,9 @@ export function GiantMonthOpenerSpread({
             fontWeight: 500,
           }}
         >
-          <span>{spread.headline || `${openerWord} chapter`}</span>
+          <span>{rightHeadline}</span>
           <span>
-            {frames.length} {frames.length === 1 ? "frame" : "frames"}
+            {frames.length} {frames.length === 1 ? "plate" : "plates"}
           </span>
         </div>
 
@@ -303,8 +329,8 @@ export function GiantMonthOpenerSpread({
                 <img
                   src={photo.url}
                   alt={
-                    spread.captions[photo.id] ||
-                    buildDefaultCaption(photo, globalIdx)
+                    cleanCaptionText(spread.captions[photo.id], photo) ||
+                    `Plate ${String(globalIdx + 1).padStart(2, "0")}`
                   }
                   style={{
                     width: "100%",
@@ -371,9 +397,13 @@ export function GiantMonthOpenerSpread({
             }}
           >
             {frames.map((photo, idx) => {
-              const tag = `(${String(idx + 1).padStart(2, "0")})`;
-              const captionText =
-                spread.captions[photo.id] || buildDefaultCaption(photo, idx);
+              const num = String(idx + 1).padStart(2, "0");
+              const tag = `(${num})`;
+              const metaStamp = [photo.dateStamp, photo.locationLabel]
+                .filter(Boolean)
+                .join(" · ");
+              const cleaned = cleanCaptionText(spread.captions[photo.id], photo);
+              const captionText = cleaned || `Plate ${num}`;
               return (
                 <li
                   key={photo.id}
@@ -389,22 +419,26 @@ export function GiantMonthOpenerSpread({
                   }}
                 >
                   <span style={{ flexShrink: 0 }}>{tag}</span>
-                  <EditableText
-                    as="span"
-                    value={captionText}
-                    editable={editable}
-                    onCommit={(next) =>
-                      onUpdateSpread?.(spread.id, {
-                        captionUpdate: { photoId: photo.id, caption: next },
-                      })
-                    }
+                  <span
                     style={{
                       flex: 1,
                       minWidth: 0,
                       overflowWrap: "break-word",
                       whiteSpace: "normal",
                     }}
-                  />
+                  >
+                    {metaStamp ? `${metaStamp} — ` : ""}
+                    <EditableText
+                      as="span"
+                      value={captionText}
+                      editable={editable}
+                      onCommit={(next) =>
+                        onUpdateSpread?.(spread.id, {
+                          captionUpdate: { photoId: photo.id, caption: next },
+                        })
+                      }
+                    />
+                  </span>
                 </li>
               );
             })}

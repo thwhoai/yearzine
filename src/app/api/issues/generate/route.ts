@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { buildBaselineIssueBundle } from "@/lib/pipeline/baseline-planner";
-import { densityPresetSchema, printTrimSchema } from "@/lib/schema";
+import { runEditorialPipeline } from "@/lib/pipeline/orchestrator";
+import {
+  densityPresetSchema,
+  printTrimSchema,
+  type PipelineStreamEvent,
+} from "@/lib/schema";
 import {
   DEMO_SESSION_ID,
   ensureDemoSession,
@@ -52,8 +56,56 @@ export async function POST(request: Request) {
       );
     }
 
-    const bundle = await buildBaselineIssueBundle(session, { density, trim });
-    return NextResponse.json(bundle);
+    const apiKeyOverride =
+      request.headers.get("x-gemini-api-key")?.trim() || undefined;
+
+    const { searchParams } = new URL(request.url);
+    const wantsStream =
+      searchParams.get("stream") === "1" ||
+      request.headers.get("accept")?.includes("application/x-ndjson") === true;
+
+    if (!wantsStream) {
+      const bundle = await runEditorialPipeline(session, {
+        density,
+        trim,
+        apiKeyOverride,
+      });
+      return NextResponse.json(bundle);
+    }
+
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const sendEvent = (event: PipelineStreamEvent) => {
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+        };
+
+        try {
+          await runEditorialPipeline(session, {
+            density,
+            trim,
+            apiKeyOverride,
+            onEvent: sendEvent,
+          });
+        } catch (err) {
+          const message =
+            err instanceof Error
+              ? err.message
+              : "Failed to generate issue bundle";
+          sendEvent({ type: "error", message });
+        } finally {
+          controller.close();
+        }
+      },
+    });
+
+    return new NextResponse(stream, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/x-ndjson; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+      },
+    });
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to generate issue bundle";

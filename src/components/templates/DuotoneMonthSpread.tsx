@@ -3,7 +3,7 @@
 import React from "react";
 import { EditableText } from "@/components/EditableText";
 import type { ChapterColor, DuotonePreset, PhotoAsset, SpreadPlan } from "@/lib/schema";
-import type { SpreadTemplateProps } from "./types";
+import { cleanCaptionText, dedupeDateRange, type SpreadTemplateProps } from "./types";
 
 interface DuotonePalette {
   bg: string;
@@ -71,16 +71,19 @@ function formatCoords(photo: PhotoAsset | undefined): string {
     const lonDir = photo.gps.longitude >= 0 ? "E" : "W";
     return `${Math.abs(photo.gps.latitude).toFixed(2)}°${latDir} ${Math.abs(photo.gps.longitude).toFixed(2)}°${lonDir}`;
   }
-  return photo?.locationLabel ?? "Archive";
+  return photo?.locationLabel ?? "—";
 }
 
-function getCaption(spread: SpreadPlan, photo: PhotoAsset, fallbackIdx: number): string {
-  const raw =
-    spread.captions[photo.id] ||
+function getPlateCaption(spread: SpreadPlan, photo: PhotoAsset): string {
+  return cleanCaptionText(spread.captions[photo.id], photo);
+}
+
+function getTableSubject(spread: SpreadPlan, photo: PhotoAsset, index: number): string {
+  return (
+    cleanCaptionText(spread.captions[photo.id], photo) ||
     photo.locationLabel ||
-    `Plate ${String(fallbackIdx + 1).padStart(2, "0")}`;
-  // Strip redundant "DD/MM/YY · HH:mm · City — " prefix when timestamp/location are shown separately.
-  return raw.replace(/^\d{2}\/\d{2}\/\d{2}\s*·\s*\d{2}:\d{2}\s*·\s*[^—]+—\s*/, "") || raw;
+    `Plate ${String(index + 1).padStart(2, "0")}`
+  );
 }
 
 export function DuotoneMonthSpread({
@@ -103,9 +106,40 @@ export function DuotoneMonthSpread({
   const pageStart = spread.pageNumberStart ?? 7;
   const leftFolio = `p. ${String(pageStart).padStart(2, "0")}`;
   const rightFolio = `p. ${String(pageStart + 1).padStart(2, "0")}`;
+  const headerDateLabel = dedupeDateRange(spread.dateRangeLabel);
 
   const commitCaption = (photoId: string, caption: string) => {
     onUpdateSpread?.(spread.id, { captionUpdate: { photoId, caption } });
+  };
+
+  const renderPlateCaption = (photo: PhotoAsset, plateNum: number) => {
+    const desc = getPlateCaption(spread, photo);
+    return (
+      <figcaption
+        className="font-mono"
+        style={{
+          display: "flex",
+          alignItems: "baseline",
+          gap: "6px",
+          fontSize: "12px",
+          lineHeight: 1.3,
+          flexShrink: 0,
+        }}
+      >
+        <span style={{ fontWeight: 500, flexShrink: 0 }}>
+          ({String(plateNum).padStart(2, "0")})
+        </span>
+        {desc && (
+          <EditableText
+            as="span"
+            value={desc}
+            editable={editable}
+            onCommit={(val) => commitCaption(photo.id, val)}
+            style={{ color: palette.ink }}
+          />
+        )}
+      </figcaption>
+    );
   };
 
   return (
@@ -135,7 +169,7 @@ export function DuotoneMonthSpread({
             fontWeight: 500,
           }}
         >
-          <span>{spread.dateRangeLabel || "Plate IV · Monograph"}</span>
+          <span>{headerDateLabel || "Duotone study"}</span>
           <span style={{ color: palette.muted }}>Two-ink monograph</span>
         </div>
 
@@ -223,7 +257,7 @@ export function DuotoneMonthSpread({
             >
               <img
                 src={leadPhoto.url}
-                alt={getCaption(spread, leadPhoto, 0)}
+                alt={getTableSubject(spread, leadPhoto, 0)}
                 className={duotoneClass}
                 style={{
                   display: "block",
@@ -233,39 +267,7 @@ export function DuotoneMonthSpread({
                 }}
               />
             </div>
-            <figcaption
-              className="font-mono"
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: "2px",
-                fontSize: "12px",
-                lineHeight: 1.3,
-                flexShrink: 0,
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: "8px",
-                  color: palette.muted,
-                }}
-              >
-                <span style={{ fontWeight: 500, color: palette.ink }}>(01)</span>
-                <span style={{ whiteSpace: "nowrap" }}>
-                  {[leadPhoto.dateStamp, leadPhoto.timeStamp].filter(Boolean).join(" · ") || "—"}
-                </span>
-              </div>
-              <EditableText
-                as="span"
-                value={getCaption(spread, leadPhoto, 0)}
-                editable={editable}
-                onCommit={(val) => commitCaption(leadPhoto.id, val)}
-                style={{ color: palette.ink }}
-              />
-            </figcaption>
+            {renderPlateCaption(leadPhoto, 1)}
           </figure>
         )}
 
@@ -343,7 +345,7 @@ export function DuotoneMonthSpread({
                     <td style={{ padding: "4px 6px 4px 0", borderBottom: rowBorder }}>
                       <EditableText
                         as="span"
-                        value={getCaption(spread, photo, index)}
+                        value={getTableSubject(spread, photo, index)}
                         editable={editable}
                         onCommit={(val) => commitCaption(photo.id, val)}
                       />
@@ -457,42 +459,12 @@ export function DuotoneMonthSpread({
               >
                 <img
                   src={contactPhotos[0].url}
-                  alt={getCaption(spread, contactPhotos[0], 1)}
+                  alt={getTableSubject(spread, contactPhotos[0], 1)}
                   className={duotoneClass}
                   style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
                 />
               </div>
-              <figcaption
-                className="font-mono"
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "2px",
-                  fontSize: "12px",
-                  lineHeight: 1.25,
-                  flexShrink: 0,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "6px",
-                  }}
-                >
-                  <span style={{ fontWeight: 500 }}>(02)</span>
-                  <span style={{ color: palette.muted, whiteSpace: "nowrap" }}>
-                    {contactPhotos[0].timeStamp ?? "—"}
-                  </span>
-                </div>
-                <EditableText
-                  as="span"
-                  value={getCaption(spread, contactPhotos[0], 1)}
-                  editable={editable}
-                  onCommit={(val) => commitCaption(contactPhotos[0].id, val)}
-                />
-              </figcaption>
+              {renderPlateCaption(contactPhotos[0], 2)}
             </figure>
 
             {/* Colophon Note + (03) */}
@@ -548,42 +520,12 @@ export function DuotoneMonthSpread({
                 >
                   <img
                     src={contactPhotos[1].url}
-                    alt={getCaption(spread, contactPhotos[1], 2)}
+                    alt={getTableSubject(spread, contactPhotos[1], 2)}
                     className={duotoneClass}
                     style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
                   />
                 </div>
-                <figcaption
-                  className="font-mono"
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "2px",
-                    fontSize: "12px",
-                    lineHeight: 1.25,
-                    flexShrink: 0,
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: "6px",
-                    }}
-                  >
-                    <span style={{ fontWeight: 500 }}>(03)</span>
-                    <span style={{ color: palette.muted, whiteSpace: "nowrap" }}>
-                      {contactPhotos[1].timeStamp ?? "—"}
-                    </span>
-                  </div>
-                  <EditableText
-                    as="span"
-                    value={getCaption(spread, contactPhotos[1], 2)}
-                    editable={editable}
-                    onCommit={(val) => commitCaption(contactPhotos[1].id, val)}
-                  />
-                </figcaption>
+                {renderPlateCaption(contactPhotos[1], 3)}
               </figure>
             </div>
 
@@ -608,42 +550,12 @@ export function DuotoneMonthSpread({
               >
                 <img
                   src={contactPhotos[2].url}
-                  alt={getCaption(spread, contactPhotos[2], 3)}
+                  alt={getTableSubject(spread, contactPhotos[2], 3)}
                   className={duotoneClass}
                   style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
                 />
               </div>
-              <figcaption
-                className="font-mono"
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "2px",
-                  fontSize: "12px",
-                  lineHeight: 1.25,
-                  flexShrink: 0,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "6px",
-                  }}
-                >
-                  <span style={{ fontWeight: 500 }}>(04)</span>
-                  <span style={{ color: palette.muted, whiteSpace: "nowrap" }}>
-                    {contactPhotos[2].timeStamp ?? "—"}
-                  </span>
-                </div>
-                <EditableText
-                  as="span"
-                  value={getCaption(spread, contactPhotos[2], 3)}
-                  editable={editable}
-                  onCommit={(val) => commitCaption(contactPhotos[2].id, val)}
-                />
-              </figcaption>
+              {renderPlateCaption(contactPhotos[2], 4)}
             </figure>
 
             {/* (05) Bottom Right */}
@@ -667,42 +579,12 @@ export function DuotoneMonthSpread({
               >
                 <img
                   src={contactPhotos[3].url}
-                  alt={getCaption(spread, contactPhotos[3], 4)}
+                  alt={getTableSubject(spread, contactPhotos[3], 4)}
                   className={duotoneClass}
                   style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
                 />
               </div>
-              <figcaption
-                className="font-mono"
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "2px",
-                  fontSize: "12px",
-                  lineHeight: 1.25,
-                  flexShrink: 0,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "6px",
-                  }}
-                >
-                  <span style={{ fontWeight: 500 }}>(05)</span>
-                  <span style={{ color: palette.muted, whiteSpace: "nowrap" }}>
-                    {contactPhotos[3].timeStamp ?? "—"}
-                  </span>
-                </div>
-                <EditableText
-                  as="span"
-                  value={getCaption(spread, contactPhotos[3], 4)}
-                  editable={editable}
-                  onCommit={(val) => commitCaption(contactPhotos[3].id, val)}
-                />
-              </figcaption>
+              {renderPlateCaption(contactPhotos[3], 5)}
             </figure>
           </div>
         ) : (
@@ -767,41 +649,12 @@ export function DuotoneMonthSpread({
                   >
                     <img
                       src={photo.url}
-                      alt={getCaption(spread, photo, idx + 1)}
+                      alt={getTableSubject(spread, photo, idx + 1)}
                       className={duotoneClass}
                       style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
                     />
                   </div>
-                  <figcaption
-                    className="font-mono"
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "2px",
-                      fontSize: "12px",
-                      lineHeight: 1.25,
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: "6px",
-                      }}
-                    >
-                      <span style={{ fontWeight: 500 }}>({String(idx + 2).padStart(2, "0")})</span>
-                      <span style={{ color: palette.muted, whiteSpace: "nowrap" }}>
-                        {photo.timeStamp ?? "—"}
-                      </span>
-                    </div>
-                    <EditableText
-                      as="span"
-                      value={getCaption(spread, photo, idx + 1)}
-                      editable={editable}
-                      onCommit={(val) => commitCaption(photo.id, val)}
-                    />
-                  </figcaption>
+                  {renderPlateCaption(photo, idx + 2)}
                 </figure>
               ))}
             </div>

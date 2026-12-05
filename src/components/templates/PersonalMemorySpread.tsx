@@ -3,7 +3,11 @@
 import React from "react";
 import { EditableText } from "@/components/EditableText";
 import type { PhotoAsset } from "@/lib/schema";
-import type { SpreadTemplateProps } from "./types";
+import {
+  cleanCaptionText,
+  dedupeDateRange,
+  type SpreadTemplateProps,
+} from "./types";
 
 function formatPageNumber(num: number): string {
   return `p. ${String(num).padStart(2, "0")}`;
@@ -22,11 +26,13 @@ function buildSupportingCaption(
   existing: string | undefined,
   figIndex: number
 ): string {
-  if (existing && existing.trim()) return existing;
-  if (!photo) return `Fig. 0${figIndex} · Supporting frame`;
-  const detail = [photo.locationLabel, photo.timeStamp]
+  const cleaned = cleanCaptionText(existing, photo);
+  if (cleaned) {
+    return `Fig. 0${figIndex} · ${cleaned}`;
+  }
+  const detail = [photo?.timeStamp, photo?.locationLabel]
     .filter((part): part is string => Boolean(part && part.trim()))
-    .join(", ");
+    .join(" · ");
   return detail
     ? `Fig. 0${figIndex} · ${detail}`
     : `Fig. 0${figIndex} · Detail plate`;
@@ -43,13 +49,30 @@ export function PersonalMemorySpread({
   const heroPhoto = heroId ? photosById[heroId] : undefined;
   const insetIds = spread.photoIds.slice(1, 3);
 
+  const heroCity = heroPhoto?.locationLabel?.trim().toLowerCase();
+  const filteredVibeTags = spread.vibeTags.filter((tag) => {
+    const t = tag.trim();
+    if (!t) return false;
+    if (heroCity && t.toLowerCase() === heroCity) return false;
+    return true;
+  });
   const vibeLine =
-    spread.vibeTags.length > 0
-      ? spread.vibeTags.join(" · ")
-      : "Unhurried · Night steam · Singapore";
+    filteredVibeTags.length > 0
+      ? filteredVibeTags.join(" · ")
+      : "Unhurried · Night steam";
 
   const chapterEdgeLabel = spread.chapterLabel || "Chapter 02 · Late summer";
   const headlineText = spread.headline || "Corner Table After Rain · 14/08/26";
+  const cleanDateRange = dedupeDateRange(spread.dateRangeLabel);
+  const showDateRange =
+    Boolean(cleanDateRange) &&
+    !headlineText.includes(cleanDateRange) &&
+    !(heroPhoto?.dateStamp && headlineText.includes(heroPhoto.dateStamp));
+
+  const subhead = spread.subheadline?.trim();
+  const footerLabel =
+    subhead && subhead.toLowerCase() !== heroCity ? subhead : "Chapter notes";
+
   const noteText =
     spread.note ||
     "Twenty minutes after the downpour cleared, the room still held the warmth of hanging lamps and timber tables while the street cooled outside.";
@@ -241,7 +264,7 @@ export function PersonalMemorySpread({
               />
             </h2>
 
-            {spread.dateRangeLabel ? (
+            {showDateRange ? (
               <div
                 className="font-mono"
                 style={{
@@ -250,7 +273,7 @@ export function PersonalMemorySpread({
                   color: "var(--ch-muted, #575248)",
                 }}
               >
-                {spread.dateRangeLabel}
+                {cleanDateRange}
               </div>
             ) : null}
 
@@ -382,11 +405,7 @@ export function PersonalMemorySpread({
                 color: "var(--ch-muted, #575248)",
               }}
             >
-              <span>
-                {spread.subheadline ||
-                  heroPhoto?.locationLabel ||
-                  "Personal memory"}
-              </span>
+              <span>{footerLabel}</span>
               <span>{rightFolio}</span>
             </div>
           </div>

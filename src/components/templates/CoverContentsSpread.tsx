@@ -2,10 +2,31 @@
 
 import React from "react";
 import { EditableText } from "@/components/EditableText";
-import type { SpreadTemplateProps } from "./types";
+import { dedupeDateRange, type SpreadTemplateProps } from "./types";
 
 function formatFolio(pageNumber: number): string {
   return `p. ${String(pageNumber).padStart(2, "0")}`;
+}
+
+function stripTrailingDateFromTitle(
+  title: string,
+  dateRangeLabel?: string,
+): string {
+  let out = title.trim();
+  const candidates = [dateRangeLabel, dedupeDateRange(dateRangeLabel)].filter(
+    (c): c is string => Boolean(c && c.trim()),
+  );
+  for (const candidate of candidates) {
+    const escaped = candidate.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(`\\s*[·•–—-]\\s*${escaped}$`), "").trim();
+  }
+  out = out
+    .replace(
+      /\s*[·•–—-]\s*\d{2}\/\d{2}\/\d{2}(?:\s*[·•–—-]\s*\d{2}\/\d{2}\/\d{2})?$/,
+      "",
+    )
+    .trim();
+  return out || title.trim();
 }
 
 export function CoverContentsSpread({
@@ -244,11 +265,16 @@ export function CoverContentsSpread({
               const rowPhoto = item.photoIds
                 .map((id) => photosById[id])
                 .find(Boolean);
-              const rowTitle =
+              const dedupedDate = dedupeDateRange(item.dateRangeLabel);
+              const rawTitle =
                 item.headline || item.chapterLabel || `Chapter ${idx + 1}`;
-              const rowMeta = [item.chapterLabel, item.dateRangeLabel]
-                .filter(Boolean)
-                .join(" · ");
+              const rowTitle = stripTrailingDateFromTitle(
+                rawTitle,
+                item.dateRangeLabel,
+              );
+              const rowMeta = dedupeDateRange(
+                [item.chapterLabel, dedupedDate].filter(Boolean).join(" · "),
+              );
 
               return (
                 <div

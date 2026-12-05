@@ -21,11 +21,15 @@ const FALLBACK_MODELS: Record<"flash" | "pro", string[]> = {
 
 let cachedClient: GoogleGenAI | null = null;
 
-export function isGeminiConfigured(): boolean {
-  return Boolean(process.env.GEMINI_API_KEY?.trim());
+export function isGeminiConfigured(apiKeyOverride?: string): boolean {
+  return Boolean((apiKeyOverride ?? process.env.GEMINI_API_KEY)?.trim());
 }
 
-export function getGeminiClient(): GoogleGenAI {
+export function getGeminiClient(apiKeyOverride?: string): GoogleGenAI {
+  const override = apiKeyOverride?.trim();
+  if (override) {
+    return new GoogleGenAI({ apiKey: override });
+  }
   if (cachedClient) {
     return cachedClient;
   }
@@ -69,6 +73,7 @@ export async function callGeminiJson<T>({
   schema,
   temperature = 0.4,
   timeoutMs = 35000,
+  apiKeyOverride,
 }: {
   tier: "flash" | "pro";
   systemInstruction: string;
@@ -76,8 +81,9 @@ export async function callGeminiJson<T>({
   schema: z.ZodType<T>;
   temperature?: number;
   timeoutMs?: number;
+  apiKeyOverride?: string;
 }): Promise<T> {
-  const client = getGeminiClient();
+  const client = getGeminiClient(apiKeyOverride);
   const primaryModel = tier === "flash" ? getFlashModel() : getProModel();
   const candidates = [primaryModel, ...FALLBACK_MODELS[tier]];
 

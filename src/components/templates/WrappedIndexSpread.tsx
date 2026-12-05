@@ -3,22 +3,7 @@
 import React from "react";
 import { EditableText } from "@/components/EditableText";
 import type { PhotoAsset, SpreadPlan } from "@/lib/schema";
-import type { SpreadTemplateProps } from "./types";
-
-function getCaption(spread: SpreadPlan, photo: PhotoAsset, index: number): string {
-  return (
-    spread.captions[photo.id] ||
-    photo.locationLabel ||
-    `Frame ${String(index + 1).padStart(2, "0")}`
-  );
-}
-
-function getTransitDescription(spread: SpreadPlan, photo: PhotoAsset, index: number): string {
-  const raw = getCaption(spread, photo, index);
-  // Strip redundant "DD/MM/YY · HH:mm · City — " prefix when date/time/city already appear above.
-  const stripped = raw.replace(/^\d{2}\/\d{2}\/\d{2}\s*·\s*\d{2}:\d{2}\s*·\s*[^—]+—\s*/, "");
-  return stripped || raw;
-}
+import { cleanCaptionText, dedupeDateRange, type SpreadTemplateProps } from "./types";
 
 interface TransitBand {
   id: "morning" | "afternoon" | "night";
@@ -35,7 +20,14 @@ function parseMinutes(timeStamp: string | null): number | null {
   if (!match) return null;
   const hour = Number.parseInt(match[1], 10);
   const minute = Number.parseInt(match[2], 10);
-  if (!Number.isFinite(hour) || !Number.isFinite(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+  if (
+    !Number.isFinite(hour) ||
+    !Number.isFinite(minute) ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59
+  ) {
     return null;
   }
   return hour * 60 + minute;
@@ -43,18 +35,52 @@ function parseMinutes(timeStamp: string | null): number | null {
 
 function formatBandWindow(frames: PhotoAsset[], fallback: string): string {
   const times = frames.map((f) => f.timeStamp).filter((t): t is string => Boolean(t));
-  if (times.length >= 2) {
+  if (times.length >= 2 && times[0] !== times[times.length - 1]) {
     return `${times[0]}–${times[times.length - 1]}`;
   }
-  if (times.length === 1) {
+  if (times.length >= 1) {
     return times[0];
   }
   return fallback;
 }
 
+function formatTransitKicker(spread: SpreadPlan): string {
+  const datePart = dedupeDateRange(spread.dateRangeLabel);
+  const chapter = (spread.chapterLabel ?? "").trim();
+  let headline = (spread.headline ?? "").trim();
+
+  if (chapter && headline.toLowerCase().startsWith(chapter.toLowerCase())) {
+    headline = headline
+      .slice(chapter.length)
+      .replace(/^[\s·—:-]+/, "")
+      .trim();
+  }
+
+  if (datePart && headline) {
+    const escapedDate = datePart.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    headline = headline
+      .replace(new RegExp(`\\s*[·—-]?\\s*${escapedDate}\\s*`, "g"), " ")
+      .replace(/^[\s·—:-]+|[\s·—:-]+$/g, "")
+      .trim();
+  }
+
+  if (spread.dateRangeLabel) {
+    const rawEscaped = spread.dateRangeLabel.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    headline = headline
+      .replace(new RegExp(`\\s*[·—-]?\\s*${rawEscaped}\\s*`, "g"), " ")
+      .replace(/^[\s·—:-]+|[\s·—:-]+$/g, "")
+      .trim();
+  }
+
+  if (headline && datePart && headline.toLowerCase() !== datePart.toLowerCase()) {
+    return `${headline} · ${datePart}`;
+  }
+  return datePart || headline || "Chronological sequence";
+}
+
 function groupTransitPhotos(photos: PhotoAsset[]): TransitBand[] {
   const capped = photos.slice(0, 9);
-  const sorted = capped
+  const sortedEntries = capped
     .map((photo, originalIndex) => ({
       photo,
       originalIndex,
@@ -67,9 +93,16 @@ function groupTransitPhotos(photos: PhotoAsset[]): TransitBand[] {
       if (a.minutes !== null) return -1;
       if (b.minutes !== null) return 1;
       return a.originalIndex - b.originalIndex;
-    })
-    .map((entry) => entry.photo);
+    });
 
+  const validMinutes = sortedEntries
+    .map((entry) => entry.minutes)
+    .filter((m): m is number => m !== null);
+  const spanMinutes =
+    validMinutes.length >= 2 ? Math.max(...validMinutes) - Math.min(...validMinutes) : 0;
+  const isFullDaySpan = spanMinutes >= 240;
+
+  const sorted = sortedEntries.map((entry) => entry.photo);
   const count = sorted.length;
   const size1 = Math.ceil(count / 3);
   const size2 = Math.ceil((count - size1) / 2);
@@ -81,24 +114,24 @@ function groupTransitPhotos(photos: PhotoAsset[]): TransitBand[] {
   return [
     {
       id: "morning",
-      title: "Morning departures",
-      windowLabel: formatBandWindow(slice1, "06:00–11:59"),
+      title: isFullDaySpan ? "Morning departures" : "Opening sequence",
+      windowLabel: formatBandWindow(slice1, isFullDaySpan ? "06:00–11:59" : "Part 01"),
       progressLeft: "0%",
       progressWidth: "33.3%",
       frames: slice1,
     },
     {
       id: "afternoon",
-      title: "Midday crossings",
-      windowLabel: formatBandWindow(slice2, "12:00–17:59"),
+      title: isFullDaySpan ? "Midday crossings" : "Mid-sequence",
+      windowLabel: formatBandWindow(slice2, isFullDaySpan ? "12:00–17:59" : "Part 02"),
       progressLeft: "33.3%",
       progressWidth: "33.4%",
       frames: slice2,
     },
     {
       id: "night",
-      title: "Late arrivals",
-      windowLabel: formatBandWindow(slice3, "18:00–23:59"),
+      title: isFullDaySpan ? "Late arrivals" : "Closing sequence",
+      windowLabel: formatBandWindow(slice3, isFullDaySpan ? "18:00–23:59" : "Part 03"),
       progressLeft: "66.7%",
       progressWidth: "33.3%",
       frames: slice3,
@@ -127,11 +160,68 @@ export function WrappedIndexSpread({
 
   if (spread.wrappedVariant === "transit_timeline") {
     const bands = groupTransitPhotos(photos);
+    const multiDay = new Set(photos.map((p) => p.dateStamp).filter(Boolean)).size > 1;
     const isLightBg = spread.chapterColor === "sky" || spread.chapterColor === "paper";
     const headerBg = isLightBg ? "#132238" : "rgba(20, 20, 19, 0.18)";
     const headerInk = isLightBg ? "#f5f2ea" : "var(--ch-ink, #141413)";
     const headerMuted = isLightBg ? "#b5c4d8" : "var(--ch-muted, #575248)";
     const bandRule = isLightBg ? "#132238" : "var(--ch-rule, #d8d0c1)";
+    const kickerText = formatTransitKicker(spread);
+
+    const renderFrameFigcaption = (frame: PhotoAsset) => {
+      const timeLabel = multiDay
+        ? [frame.dateStamp, frame.timeStamp].filter(Boolean).join(" · ")
+        : frame.timeStamp || frame.dateStamp || "";
+      const cityLabel = frame.locationLabel ?? "";
+      const desc = cleanCaptionText(spread.captions[frame.id], frame);
+
+      return (
+        <figcaption
+          className="font-mono"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "2px",
+            fontSize: "12px",
+            lineHeight: 1.25,
+            flexShrink: 0,
+            minWidth: 0,
+          }}
+        >
+          {(timeLabel || cityLabel) && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "8px",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {timeLabel ? (
+                <span style={{ fontWeight: 500, color: "var(--ch-ink)" }}>{timeLabel}</span>
+              ) : (
+                <span />
+              )}
+              {cityLabel && <span style={{ color: "var(--ch-muted)" }}>{cityLabel}</span>}
+            </div>
+          )}
+          {desc && (
+            <EditableText
+              as="span"
+              value={desc}
+              editable={editable}
+              onCommit={(val) => commitCaption(frame.id, val)}
+              style={{
+                color: "var(--ch-ink)",
+                fontSize: "12px",
+                lineHeight: 1.25,
+              }}
+            />
+          )}
+        </figcaption>
+      );
+    };
 
     return (
       <>
@@ -158,13 +248,7 @@ export function WrappedIndexSpread({
           >
             <div>
               <div className="font-mono" style={{ fontSize: "12px", color: headerMuted }}>
-                <EditableText
-                  as="span"
-                  value={spread.headline ?? "Departures & Crossings · 07:48–21:18"}
-                  editable={editable}
-                  onCommit={(headline) => onUpdateSpread?.(spread.id, { headline })}
-                />
-                {spread.dateRangeLabel ? ` · ${spread.dateRangeLabel}` : ""}
+                {kickerText}
               </div>
               <EditableText
                 as="h1"
@@ -297,7 +381,7 @@ export function WrappedIndexSpread({
                       >
                         <img
                           src={first.url}
-                          alt={getCaption(spread, first, 0)}
+                          alt={cleanCaptionText(spread.captions[first.id], first) || first.fileName}
                           style={{
                             display: "block",
                             width: "100%",
@@ -306,46 +390,7 @@ export function WrappedIndexSpread({
                           }}
                         />
                       </div>
-                      <figcaption
-                        className="font-mono"
-                        style={{
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: "2px",
-                          fontSize: "12px",
-                          lineHeight: 1.25,
-                          flexShrink: 0,
-                          minWidth: 0,
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: "8px",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          <span style={{ fontWeight: 500, color: "var(--ch-ink)" }}>
-                            {[first.dateStamp, first.timeStamp].filter(Boolean).join(" · ") || "—"}
-                          </span>
-                          <span style={{ color: "var(--ch-muted)" }}>
-                            {first.locationLabel ?? "Transit"}
-                          </span>
-                        </div>
-                        <EditableText
-                          as="span"
-                          value={getTransitDescription(spread, first, 0)}
-                          editable={editable}
-                          onCommit={(val) => commitCaption(first.id, val)}
-                          style={{
-                            color: "var(--ch-ink)",
-                            fontSize: "12px",
-                            lineHeight: 1.25,
-                          }}
-                        />
-                      </figcaption>
+                      {renderFrameFigcaption(first)}
                     </figure>
                   ) : (
                     <div
@@ -389,13 +434,13 @@ export function WrappedIndexSpread({
           >
             <div>
               <div className="font-mono" style={{ fontSize: "12px", color: headerMuted }}>
-                Chronological transit log
+                Chronological sequence
               </div>
               <EditableText
                 as="p"
                 value={
-                  spread.subheadline ??
-                  `${Math.min(photos.length, 9)} frames sequenced by capture hour`
+                  spread.subheadline ||
+                  `${Math.min(photos.length, 9)} curated frames by capture time`
                 }
                 editable={editable}
                 onCommit={(subheadline) => onUpdateSpread?.(spread.id, { subheadline })}
@@ -434,7 +479,7 @@ export function WrappedIndexSpread({
                     minHeight: 0,
                   }}
                 >
-                  {rightFrames.map((frame, fIdx) => (
+                  {rightFrames.map((frame) => (
                     <figure
                       key={frame.id}
                       style={{
@@ -456,7 +501,7 @@ export function WrappedIndexSpread({
                       >
                         <img
                           src={frame.url}
-                          alt={getCaption(spread, frame, fIdx + 1)}
+                          alt={cleanCaptionText(spread.captions[frame.id], frame) || frame.fileName}
                           style={{
                             display: "block",
                             width: "100%",
@@ -465,46 +510,7 @@ export function WrappedIndexSpread({
                           }}
                         />
                       </div>
-                      <figcaption
-                        className="font-mono"
-                        style={{
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: "2px",
-                          fontSize: "12px",
-                          lineHeight: 1.25,
-                          flexShrink: 0,
-                          minWidth: 0,
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: "8px",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          <span style={{ fontWeight: 500, color: "var(--ch-ink)" }}>
-                            {[frame.dateStamp, frame.timeStamp].filter(Boolean).join(" · ") || "—"}
-                          </span>
-                          <span style={{ color: "var(--ch-muted)" }}>
-                            {frame.locationLabel ?? "Transit"}
-                          </span>
-                        </div>
-                        <EditableText
-                          as="span"
-                          value={getTransitDescription(spread, frame, fIdx + 1)}
-                          editable={editable}
-                          onCommit={(val) => commitCaption(frame.id, val)}
-                          style={{
-                            color: "var(--ch-ink)",
-                            fontSize: "12px",
-                            lineHeight: 1.25,
-                          }}
-                        />
-                      </figcaption>
+                      {renderFrameFigcaption(frame)}
                     </figure>
                   ))}
                 </div>
@@ -520,6 +526,16 @@ export function WrappedIndexSpread({
   const catalogPhotos = photos.slice(0, 9);
   const leftPhotos = catalogPhotos.slice(0, 3);
   const rightPhotos = catalogPhotos.slice(3, 9);
+  const dateHeader = dedupeDateRange(spread.dateRangeLabel) || String(issue.year);
+
+  const formatLegendValue = (photo: PhotoAsset, idx: number): string => {
+    const metaPart = [photo.dateStamp, photo.locationLabel].filter(Boolean).join(" · ");
+    const descPart = cleanCaptionText(spread.captions[photo.id], photo);
+    return (
+      [metaPart, descPart].filter(Boolean).join(" — ") ||
+      `Plate ${String(idx + 1).padStart(2, "0")}`
+    );
+  };
 
   return (
     <>
@@ -548,7 +564,7 @@ export function WrappedIndexSpread({
             }}
           >
             <span>{issue.title} · Visual catalog</span>
-            <span>{spread.dateRangeLabel ?? String(issue.year)}</span>
+            <span>{dateHeader}</span>
           </div>
 
           <div style={{ marginTop: "8px" }}>
@@ -575,7 +591,7 @@ export function WrappedIndexSpread({
               editable={editable}
               onCommit={(headline) => onUpdateSpread?.(spread.id, { headline })}
               style={{
-                margin: "5px 0 0",
+                margin: "6px 0 0",
                 fontSize: "14px",
                 fontWeight: 600,
                 color: "var(--ch-ink)",
@@ -608,7 +624,7 @@ export function WrappedIndexSpread({
             >
               <img
                 src={photo.url}
-                alt={getCaption(spread, photo, idx)}
+                alt={formatLegendValue(photo, idx)}
                 style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
               />
               <span
@@ -671,7 +687,7 @@ export function WrappedIndexSpread({
                 </span>
                 <EditableText
                   as="span"
-                  value={getCaption(spread, photo, idx)}
+                  value={formatLegendValue(photo, idx)}
                   editable={editable}
                   onCommit={(val) => commitCaption(photo.id, val)}
                   style={{
@@ -760,7 +776,7 @@ export function WrappedIndexSpread({
               >
                 <img
                   src={photo.url}
-                  alt={getCaption(spread, photo, plateNum - 1)}
+                  alt={formatLegendValue(photo, plateNum - 1)}
                   style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
                 />
                 <span
