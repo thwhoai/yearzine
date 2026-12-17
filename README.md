@@ -37,6 +37,25 @@ npm run lint           # eslint .
 npm run build          # production standalone build
 ```
 
+## Public sample demo
+
+The [public Yearzine demo](https://yearzine-demo.web.app) uses the bundled sample
+archive and the local editorial planner. Visitors can browse the sample issue,
+jump to a spread from the flat plan, and edit text in their tab.
+
+```sh
+npm ci
+npm run build:demo
+python3 -m http.server 4173 --directory out
+```
+
+The `out/` directory contains the complete static site. To release it to the
+dedicated Firebase Hosting site, authenticate with a project owner account and run:
+
+```sh
+firebase deploy --only hosting --project gdp-event-xpoqti --config firebase.demo.json
+```
+
 ## Deploy to Cloud Run
 
 Use the automated deploy script (reads `.env` safely via a temporary `chmod 600` YAML file without echoing secrets):

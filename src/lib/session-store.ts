@@ -133,6 +133,22 @@ export async function ensureDemoSession(): Promise<SessionRecord> {
     return existing;
   }
 
+  const photos = await ingestBundledDemoPhotos(entries, getSessionDir(DEMO_SESSION_ID));
+  const record: SessionRecord = {
+    sessionId: DEMO_SESSION_ID,
+    isDemo: true,
+    photos,
+    bundle: existing?.bundle ?? null,
+  };
+  await saveSessionRecord(record);
+  return record;
+}
+
+export async function ingestBundledDemoPhotos(
+  entries: string[],
+  directory: string,
+): Promise<PhotoAsset[]> {
+  const demoDir = path.join(process.cwd(), "public", "demo-photos");
   const inputs: RawPhotoInput[] = await Promise.all(
     entries.map(async (fileName) => {
       const buf = await fs.readFile(path.join(demoDir, fileName));
@@ -147,20 +163,7 @@ export async function ensureDemoSession(): Promise<SessionRecord> {
     }),
   );
 
-  const photos = await ingestPhotoBuffers(
-    inputs,
-    DEMO_SESSION_ID,
-    getSessionDir(DEMO_SESSION_ID),
-  );
-
-  const record: SessionRecord = {
-    sessionId: DEMO_SESSION_ID,
-    isDemo: true,
-    photos,
-    bundle: existing?.bundle ?? null,
-  };
-  await saveSessionRecord(record);
-  return record;
+  return ingestPhotoBuffers(inputs, DEMO_SESSION_ID, directory);
 }
 
 export async function readPhotoFile(

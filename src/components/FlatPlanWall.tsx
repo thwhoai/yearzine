@@ -180,10 +180,10 @@ export function FlatPlanWall({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(270px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fill, minmax(min(270px, 100%), 1fr))",
           gap: "22px 20px",
         }}
-        role="list"
+        role="group"
         aria-label="Issue spreads flat-plan"
       >
         {issuePlan.spreads.map((spread, index) => {
@@ -202,7 +202,6 @@ export function FlatPlanWall({
             <button
               key={spread.id}
               type="button"
-              role="listitem"
               onClick={() => onSelectSpread(index)}
               aria-label={`Open ${folio} ${title} in Book view`}
               style={{

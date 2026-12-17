@@ -12,6 +12,7 @@ import { saveSessionRecord, type SessionRecord } from "@/lib/session-store";
 export interface BuildBaselineOptions {
   density?: DensityPreset;
   trim?: PrintTrim;
+  persist?: boolean;
 }
 
 /**
@@ -87,10 +88,12 @@ export async function buildBaselineIssueBundle(
     },
   });
 
-  await saveSessionRecord({
-    ...session,
-    bundle,
-  });
+  if (options.persist ?? true) {
+    await saveSessionRecord({
+      ...session,
+      bundle,
+    });
+  }
 
   return bundle;
 }

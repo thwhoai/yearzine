@@ -1,0 +1,74 @@
+.demo {
+  width: min(100%, 1180px);
+  margin: 0 auto;
+  padding: 20px clamp(16px, 4vw, 48px) 28px;
+}
+
+.header,
+.navigation,
+.actions,
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.header,
+.navigation {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.header {
+  border-bottom: 1px solid var(--studio-rule);
+  padding-bottom: 12px;
+}
+
+.header h1 {
+  margin: 0;
+  font-size: clamp(34px, 6vw, 64px);
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.header p,
+.intro,
+.footer {
+  color: var(--studio-muted);
+}
+
+.header p {
+  margin: 4px 0 0;
+}
+
+.intro {
+  margin: 12px 0;
+}
+
+.navigation,
+.book {
+  width: min(100%, 840px);
+  margin: 0 auto;
+}
+
+.navigation {
+  margin-bottom: 12px;
+}
+
+.footer {
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 40px;
+}
+
+.footer a {
+  color: inherit;
+}
+
+@media (max-width: 520px) {
+  .navigation span {
+    order: -1;
+    width: 100%;
+    text-align: center;
+  }
+}

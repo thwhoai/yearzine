@@ -1,0 +1,7 @@
+{
+  "hosting": {
+    "site": "yearzine-demo",
+    "public": "out",
+    "ignore": ["**/.*"]
+  }
+}

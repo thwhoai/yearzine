@@ -11,7 +11,7 @@ import {
 } from "@/components/FlatPlanWall";
 import { GooglePhotosPickerModal } from "@/components/GooglePhotosPickerModal";
 import { SpreadRenderer } from "@/components/templates/SpreadRenderer";
-import type { SpreadUpdatePatch } from "@/components/templates/types";
+import { updateSpread, type SpreadUpdatePatch } from "@/components/templates/types";
 import {
   encodeResizedJpegFile,
   runBrowserArchivePrepass,
@@ -968,30 +968,9 @@ export function StudioApp() {
       setHasUserEdits(true);
       setBundle((prev) => {
         if (!prev) return prev;
-        const nextSpreads = prev.issuePlan.spreads.map((spread) => {
-          if (spread.id !== spreadId) return spread;
-          return {
-            ...spread,
-            ...(patch.headline !== undefined
-              ? { headline: patch.headline }
-              : {}),
-            ...(patch.subheadline !== undefined
-              ? { subheadline: patch.subheadline }
-              : {}),
-            ...(patch.note !== undefined ? { note: patch.note } : {}),
-            ...(patch.chapterLabel !== undefined
-              ? { chapterLabel: patch.chapterLabel }
-              : {}),
-            ...(patch.captionUpdate
-              ? {
-                  captions: {
-                    ...spread.captions,
-                    [patch.captionUpdate.photoId]: patch.captionUpdate.caption,
-                  },
-                }
-              : {}),
-          };
-        });
+        const nextSpreads = prev.issuePlan.spreads.map((spread) =>
+          spread.id === spreadId ? updateSpread(spread, patch) : spread,
+        );
         return {
           ...prev,
           issuePlan: {

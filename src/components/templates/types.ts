@@ -8,6 +8,19 @@ export interface SpreadUpdatePatch {
   captionUpdate?: { photoId: string; caption: string };
 }
 
+export function updateSpread(
+  spread: SpreadPlan,
+  { captionUpdate, ...fields }: SpreadUpdatePatch,
+): SpreadPlan {
+  return {
+    ...spread,
+    ...Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)),
+    captions: captionUpdate
+      ? { ...spread.captions, [captionUpdate.photoId]: captionUpdate.caption }
+      : spread.captions,
+  };
+}
+
 export interface SpreadTemplateProps {
   issue: IssuePlan;
   spread: SpreadPlan;

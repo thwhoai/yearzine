@@ -25,6 +25,7 @@ dist/
 build/
 .turbo/
 .vercel/
+.firebase/
 .cache/
 next-env.d.ts
 *.tsbuildinfo
